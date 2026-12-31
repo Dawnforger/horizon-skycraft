@@ -2,6 +2,14 @@
   "sources": [
     {
       "type": "minecraft:single",
+      "resource": "skycraft:block/aether_capacitor_side"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/aether_capacitor_top"
+    },
+    {
+      "type": "minecraft:single",
       "resource": "skycraft:block/aether_thruster_front"
     },
     {
@@ -19,6 +27,10 @@
     {
       "type": "minecraft:single",
       "resource": "skycraft:block/mooring_post"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/rcs_gyro"
     },
     {
       "type": "minecraft:single",

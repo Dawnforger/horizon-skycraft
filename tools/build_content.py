@@ -233,6 +233,66 @@ def make_mooring(x: int, y: int) -> tuple[int, int, int, int]:
     return OAK_LIGHT if (x in (5, 6, 10)) else OAK_MID
 
 
+def make_capacitor_side(x: int, y: int) -> tuple[int, int, int, int]:
+    if x in (0, 15) or y in (0, 15):
+        return IRON_DARK
+    if (x in (1, 2, 13, 14) and y in (1, 2, 13, 14)):
+        return BRASS_BRIGHT if (x in (1, 14) and y in (1, 14)) else BRASS_MID
+    if x in (1, 14) or y in (1, 14):
+        return IRON_LIGHT if (x == 1 or y == 1) else IRON_MID
+    # Twin vertical glowing cyan energy gauge bars
+    if x in (4, 5, 6, 9, 10, 11) and 3 <= y <= 12:
+        if x in (5, 10) and 4 <= y <= 11:
+            return AETHER_CORE if y % 3 != 0 else AETHER_MID
+        return AETHER_DEEP if y in (3, 12) else AETHER_MID
+    if x in (7, 8):
+        return BRASS_DARK if y % 3 == 0 else IRON_DARK
+    return IRON_MID
+
+
+def make_capacitor_top(x: int, y: int) -> tuple[int, int, int, int]:
+    if x in (0, 15) or y in (0, 15):
+        return IRON_DARK
+    if x in (1, 14) or y in (1, 14):
+        return BRASS_MID
+    cx, cy = x - 7.5, y - 7.5
+    d2 = cx * cx + cy * cy
+    if d2 <= 5.0:
+        return AETHER_CORE if d2 <= 2.0 else AETHER_MID
+    if 9.0 <= d2 <= 18.0:
+        return BRASS_BRIGHT if (x + y) % 2 == 0 else BRASS_DARK
+    if abs(cx) < 1.0 or abs(cy) < 1.0:
+        return IRON_LIGHT
+    return IRON_DARK if (x + y) % 2 == 0 else IRON_MID
+
+
+def make_rcs_gyro(x: int, y: int) -> tuple[int, int, int, int]:
+    if x in (0, 15) or y in (0, 15):
+        return IRON_DARK
+    if x in (1, 14) or y in (1, 14):
+        return IRON_MID
+    cx, cy = x - 7.5, y - 7.5
+    d2 = cx * cx + cy * cy
+    # Glowing stabilizer core
+    if d2 <= 4.0:
+        return AETHER_CORE if d2 <= 1.5 else AETHER_MID
+    # Nested brass gimbal ring
+    if 15.0 <= d2 <= 26.0:
+        return BRASS_BRIGHT if (x + y) % 3 == 0 else BRASS_MID
+    # Crossed gimbal axles
+    if abs(cx) <= 0.8 and d2 <= 26.0:
+        return BRASS_DARK
+    if abs(cy) <= 0.8 and d2 <= 26.0:
+        return BRASS_DARK
+    # Inner dark recess
+    if d2 < 15.0:
+        return IRON_DARK
+    # Corner rivets
+    if x in (2, 13) and y in (2, 13):
+        return BRASS_BRIGHT
+    return IRON_LIGHT if (x + y) % 5 == 0 else IRON_MID
+
+
 def make_wrench(x: int, y: int) -> tuple[int, int, int, int]:
     # Diagonal brass shipwright wrench
     if 1 <= x <= 6 and 1 <= y <= 6:
@@ -245,6 +305,28 @@ def make_wrench(x: int, y: int) -> tuple[int, int, int, int]:
     if 11 <= x <= 14 and 11 <= y <= 14 and abs(x - y) <= 1:
         return OAK_DARK
     return CLEAR
+
+
+def emit_block_cube_bottom_top(name: str, top: str, side: str) -> None:
+    write_json(
+        ASSETS / "models" / "block" / f"{name}.json",
+        {
+            "parent": "minecraft:block/cube_bottom_top",
+            "textures": {
+                "top": f"skycraft:block/{top}",
+                "bottom": f"skycraft:block/{top}",
+                "side": f"skycraft:block/{side}",
+            },
+        },
+    )
+    write_json(
+        ASSETS / "blockstates" / f"{name}.json",
+        {"variants": {"": {"model": f"skycraft:block/{name}"}}},
+    )
+    write_json(
+        ASSETS / "items" / f"{name}.json",
+        {"model": {"type": "minecraft:model", "model": f"skycraft:block/{name}"}},
+    )
 
 
 def emit_block_cube_all(name: str, tex: str) -> None:
@@ -362,6 +444,9 @@ def main() -> None:
         "block/ship_propeller_side": px_grid(make_propeller_side),
         "block/aether_thruster_front": px_grid(make_thruster_front),
         "block/aether_thruster_side": px_grid(make_thruster_side),
+        "block/aether_capacitor_side": px_grid(make_capacitor_side),
+        "block/aether_capacitor_top": px_grid(make_capacitor_top),
+        "block/rcs_gyro": px_grid(make_rcs_gyro),
         "block/steam_boiler_front": px_grid(make_boiler_front(False)),
         "block/steam_boiler_front_lit": px_grid(make_boiler_front(True)),
         "block/steam_boiler_side": px_grid(make_boiler_side),
@@ -377,6 +462,8 @@ def main() -> None:
     emit_block_cube_all("balloon_envelope", "balloon_envelope")
     emit_block_6way("ship_propeller", "ship_propeller_front", "ship_propeller_side")
     emit_block_6way("aether_thruster", "aether_thruster_front", "aether_thruster_side")
+    emit_block_cube_bottom_top("aether_capacitor", "aether_capacitor_top", "aether_capacitor_side")
+    emit_block_cube_all("rcs_gyro", "rcs_gyro")
     emit_block_horizontal(
         "steam_boiler",
         "steam_boiler_front",
@@ -420,6 +507,8 @@ def main() -> None:
             "block.skycraft.balloon_envelope": "Balloon Envelope",
             "block.skycraft.ship_propeller": "Ship Propeller",
             "block.skycraft.aether_thruster": "Aether Thruster",
+            "block.skycraft.aether_capacitor": "Aether Capacitor",
+            "block.skycraft.rcs_gyro": "RCS Gyro",
             "block.skycraft.steam_boiler": "Steam Boiler",
             "block.skycraft.ballast_tank": "Ballast Tank",
             "block.skycraft.mooring_post": "Mooring Post",
@@ -434,6 +523,8 @@ def main() -> None:
         "balloon_envelope",
         "ship_propeller",
         "aether_thruster",
+        "aether_capacitor",
+        "rcs_gyro",
         "steam_boiler",
         "ballast_tank",
         "mooring_post",
@@ -473,6 +564,27 @@ def main() -> None:
         "skycraft:aether_thruster",
     )
     emit_shaped(
+        "aether_capacitor",
+        ["ICI", "ARA", "ICI"],
+        {
+            "I": "minecraft:iron_ingot",
+            "C": "minecraft:copper_ingot",
+            "A": "minecraft:amethyst_shard",
+            "R": "minecraft:redstone_block",
+        },
+        "skycraft:aether_capacitor",
+    )
+    emit_shaped(
+        "rcs_gyro",
+        ["GCG", "CDC", "GCG"],
+        {
+            "G": "minecraft:gold_ingot",
+            "C": "minecraft:copper_ingot",
+            "D": "minecraft:compass",
+        },
+        "skycraft:rcs_gyro",
+    )
+    emit_shaped(
         "steam_boiler",
         ["ICI", "IFI", "III"],
         {"I": "minecraft:iron_ingot", "C": "minecraft:copper_ingot", "F": "minecraft:furnace"},
@@ -505,6 +617,8 @@ def main() -> None:
             "replace": False,
             "values": [
                 "skycraft:aether_thruster",
+                "skycraft:aether_capacitor",
+                "skycraft:rcs_gyro",
                 "skycraft:steam_boiler",
                 "skycraft:ballast_tank",
             ],
@@ -577,6 +691,22 @@ def main() -> None:
         },
     )
     write_json(
+        hblock / "aether_capacitor.json",
+        {
+            "template": "minecraft:iron_block",
+            "item": True,
+            "properties": {"hardness": 3.5, "explosion_resistance": 8.0, "sounds": "minecraft:metal", "requires_tool": True, "light": 8},
+        },
+    )
+    write_json(
+        hblock / "rcs_gyro.json",
+        {
+            "template": "minecraft:iron_block",
+            "item": True,
+            "properties": {"hardness": 3.0, "explosion_resistance": 6.0, "sounds": "minecraft:metal", "requires_tool": True, "light": 4},
+        },
+    )
+    write_json(
         hblock / "steam_boiler.json",
         {
             "template": "minecraft:iron_block",
@@ -617,6 +747,8 @@ def main() -> None:
                 "skycraft:balloon_envelope",
                 "skycraft:ship_propeller",
                 "skycraft:aether_thruster",
+                "skycraft:aether_capacitor",
+                "skycraft:rcs_gyro",
                 "skycraft:steam_boiler",
                 "skycraft:ballast_tank",
                 "skycraft:mooring_post",
@@ -625,7 +757,7 @@ def main() -> None:
         },
     )
 
-    print(f"OK: generated {len(textures)} textures, 8 blocks, 1 item, 8 recipes, 7 loot tables, Horizon declarations")
+    print(f"OK: generated {len(textures)} textures, 10 blocks, 1 item, 10 recipes, 9 loot tables, Horizon declarations")
 
 
 if __name__ == "__main__":

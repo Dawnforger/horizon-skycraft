@@ -49,8 +49,9 @@ pub fn server_level_tick(state: &SkycraftState, host: &mut dyn ServerHost, level
     }
 }
 
-/// Client-side `player_tick_post`: carries the local player smoothly across moving/turning decks
-/// and sends a compact grounding notification so the server never fall-kicks them.
+/// Client-side `player_tick_pre`: physically moves the local player smoothly across moving and
+/// rotating ship decks via `ClientHost::move_local_player_by`, resets local fall distance, and
+/// sends a compact grounding notification so the server never fall-kicks them.
 pub fn client_player_tick(host: &mut dyn ClientHost) {
     let vessels = render::all();
     if vessels.is_empty() {
@@ -62,17 +63,48 @@ pub fn client_player_tick(host: &mut dyn ClientHost) {
     let Some(pos) = player.entity().position(host) else {
         return;
     };
-    let vel = [0.0; 3];
+    let vel = player.entity().velocity(host).unwrap_or([0.0; 3]);
     let mut on_ship = false;
     let mut out_pos = pos;
+    let mut touched = false;
+
     for v in &vessels {
+        // Broad-phase radius reject before exact OBB sweep.
+        let dx = pos[0] - v.pose.pos[0];
+        let dy = pos[1] - v.pose.pos[1];
+        let dz = pos[2] - v.pose.pos[2];
+        let radius = ((v.max_local[0] - v.min_local[0]).abs()
+            .max((v.max_local[1] - v.min_local[1]).abs())
+            .max((v.max_local[2] - v.min_local[2]).abs()) as f64)
+            + 6.0;
+        if dx * dx + dy * dy + dz * dz > radius * radius {
+            continue;
+        }
         let res = obb::collide_entity_with_vessel(pos, vel, 0.3, 1.8, 0.6, &v.pose, &v.blocks);
-        if res.on_ship_ground {
-            on_ship = true;
+        if res.touched {
+            touched = true;
+            on_ship = res.on_ship_ground;
             out_pos = res.position;
             break;
         }
     }
-    let payload = game::encode_client_motion(on_ship, out_pos);
-    let _ = host.send_payload_to_server(&game::client_motion_channel(), payload);
+
+    if touched {
+        let delta = [
+            out_pos[0] - pos[0],
+            out_pos[1] - pos[1],
+            out_pos[2] - pos[2],
+        ];
+        if delta.iter().all(|c| c.is_finite() && c.abs() <= 16.0) {
+            let _ = host.move_local_player_by(delta);
+        }
+        if on_ship {
+            let _ = host.reset_local_fall_distance();
+        }
+    }
+
+    if touched || on_ship {
+        let payload = game::encode_client_motion(on_ship, out_pos);
+        let _ = host.send_payload_to_server(&game::client_motion_channel(), payload);
+    }
 }

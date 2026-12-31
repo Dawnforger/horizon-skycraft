@@ -1,8 +1,8 @@
 //! Client-side ship renderer using `BlockEntityDrawContext::block` + `rotate_about` + `translate`.
 
 use crate::game::{lock, parse_state_string};
-use crate::sim::physics::VesselPose;
-use crate::sim::vessel::{ID_PROPELLER, VesselBlock};
+use crate::sim::physics::{FlightState, VesselPose};
+use crate::sim::vessel::{ID_GYRO, ID_PROPELLER, VesselBlock, VesselStats};
 use mod_api::{BlockEntityDrawContext, ClientHost};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -17,6 +17,13 @@ pub struct ClientVessel {
     pub blocks: Vec<VesselBlock>,
     pub min_local: [i32; 3],
     pub max_local: [i32; 3],
+    pub speed: f64,
+    pub energy_fe: u64,
+    pub energy_cap_fe: u64,
+    pub fuel_ticks: u64,
+    pub hover_lock: bool,
+    pub cabin_sealed: bool,
+    pub vertical_twr: f64,
 }
 
 static CLIENT_VESSELS: Mutex<BTreeMap<String, ClientVessel>> = Mutex::new(BTreeMap::new());
@@ -33,6 +40,10 @@ pub fn all() -> Vec<ClientVessel> {
     lock(&CLIENT_VESSELS).values().cloned().collect()
 }
 
+pub fn find(ship_id: &str) -> Option<ClientVessel> {
+    lock(&CLIENT_VESSELS).get(ship_id).cloned()
+}
+
 pub fn at_anchor(pos: [i32; 3]) -> Option<ClientVessel> {
     lock(&CLIENT_VESSELS)
         .values()
@@ -40,18 +51,22 @@ pub fn at_anchor(pos: [i32; 3]) -> Option<ClientVessel> {
         .cloned()
 }
 
-/// Widens the anchor block entity's render bounding box to cover the entire hull.
+/// Widens the anchor block entity's render bounding box to cover the entire hull,
+/// including vertical offset when flying above the clamped `Y = 315` anchor ceiling.
 pub fn expand_bounds(pos: [i32; 3], bounds: &mut [f32; 6]) {
     let Some(v) = at_anchor(pos) else {
         return;
     };
-    let pad = 4.0f32;
-    bounds[0] = bounds[0].min(v.min_local[0] as f32 - pad);
-    bounds[1] = bounds[1].min(v.min_local[1] as f32 - pad);
-    bounds[2] = bounds[2].min(v.min_local[2] as f32 - pad);
-    bounds[3] = bounds[3].max(v.max_local[0] as f32 + 1.0 + pad);
-    bounds[4] = bounds[4].max(v.max_local[1] as f32 + 1.0 + pad);
-    bounds[5] = bounds[5].max(v.max_local[2] as f32 + 1.0 + pad);
+    let dx = (v.pose.pos[0] - f64::from(pos[0])) as f32;
+    let dy = (v.pose.pos[1] - f64::from(pos[1])) as f32;
+    let dz = (v.pose.pos[2] - f64::from(pos[2])) as f32;
+    let pad = 6.0f32;
+    bounds[0] = bounds[0].min(v.min_local[0] as f32 + dx - pad);
+    bounds[1] = bounds[1].min(v.min_local[1] as f32 + dy - pad);
+    bounds[2] = bounds[2].min(v.min_local[2] as f32 + dz - pad);
+    bounds[3] = bounds[3].max(v.max_local[0] as f32 + 1.0 + dx + pad);
+    bounds[4] = bounds[4].max(v.max_local[1] as f32 + 1.0 + dy + pad);
+    bounds[5] = bounds[5].max(v.max_local[2] as f32 + 1.0 + dz + pad);
 }
 
 /// Submits every captured block of the vessel anchored at `pos` under interpolated pose.
@@ -91,6 +106,8 @@ pub fn submit(host: &dyn ClientHost, pos: [i32; 3], draw: &mut dyn BlockEntityDr
                 _ => [0.0, 0.0, 1.0],
             };
             draw.rotate_about(axis, v.propeller_spin_deg, [0.5, 0.5, 0.5]);
+        } else if b.block_id == ID_GYRO {
+            draw.rotate_about([0.0, 1.0, 0.0], v.propeller_spin_deg * 0.5, [0.5, 0.5, 0.5]);
         }
         draw.block(key, &prop_pairs);
         draw.pop();
@@ -98,26 +115,36 @@ pub fn submit(host: &dyn ClientHost, pos: [i32; 3], draw: &mut dyn BlockEntityDr
     draw.pop();
 }
 
-/// Encodes a compact ship visual/collision sync snapshot for clients.
+/// Encodes a compact ship visual/collision/HUD sync snapshot for clients.
+#[allow(clippy::too_many_arguments)]
 pub fn encode_sync(
     id: &str,
     anchor: [i32; 3],
-    pose: &crate::sim::physics::VesselPose,
-    spin_deg: f32,
+    pose: &VesselPose,
+    flight: &FlightState,
+    hover_lock: bool,
+    stats: &VesselStats,
     blocks: &[VesselBlock],
     min_local: [i32; 3],
     max_local: [i32; 3],
 ) -> Vec<u8> {
-    let mut s = String::with_capacity(128 + blocks.len() * 28);
-    // Header line: id|ax,ay,az|px,py,pz|ppx,ppy,ppz|yaw,pyaw,pitch,ppitch,spin|min|max
+    let mut s = String::with_capacity(160 + blocks.len() * 28);
+    // Header line: id|anchor|pos|prev_pos|angles|min|max|telemetry
     s.push_str(&format!(
-        "{id}|{},{},{}|{:.4},{:.4},{:.4}|{:.4},{:.4},{:.4}|{:.3},{:.3},{:.3},{:.3},{:.2}|{},{},{}|{},{},{}\n",
+        "{id}|{},{},{}|{:.4},{:.4},{:.4}|{:.4},{:.4},{:.4}|{:.3},{:.3},{:.3},{:.3},{:.2}|{},{},{}|{},{},{}|{:.3},{},{},{},{},{},{:.3}\n",
         anchor[0], anchor[1], anchor[2],
         pose.pos[0], pose.pos[1], pose.pos[2],
         pose.prev_pos[0], pose.prev_pos[1], pose.prev_pos[2],
-        pose.yaw_deg, pose.prev_yaw_deg, pose.pitch_deg, pose.prev_pitch_deg, spin_deg,
+        pose.yaw_deg, pose.prev_yaw_deg, pose.pitch_deg, pose.prev_pitch_deg, flight.propeller_spin_deg,
         min_local[0], min_local[1], min_local[2],
         max_local[0], max_local[1], max_local[2],
+        flight.horizontal_speed(),
+        flight.energy_fe,
+        flight.energy_capacity_fe,
+        flight.fuel_ticks,
+        u8::from(hover_lock),
+        u8::from(stats.cabin_sealed),
+        stats.vertical_twr,
     ));
     for b in blocks {
         let props = if b.properties.is_empty() {
@@ -134,7 +161,7 @@ pub fn encode_sync(
     s.into_bytes()
 }
 
-/// Decodes a compact ship visual/collision sync snapshot received on the client.
+/// Decodes a compact ship visual/collision/HUD sync snapshot received on the client.
 pub fn decode_sync(bytes: &[u8]) -> Option<ClientVessel> {
     let text = std::str::from_utf8(bytes).ok()?;
     let mut lines = text.lines();
@@ -156,6 +183,19 @@ pub fn decode_sync(bytes: &[u8]) -> Option<ClientVessel> {
     let propeller_spin_deg: f32 = ang.next()?.parse().ok()?;
     let min_local = parse_i3(h.next()?)?;
     let max_local = parse_i3(h.next()?)?;
+
+    let (mut speed, mut energy_fe, mut energy_cap_fe, mut fuel_ticks) = (0.0, 0u64, 0u64, 0u64);
+    let (mut hover_lock, mut cabin_sealed, mut vertical_twr) = (true, false, 0.0);
+    if let Some(tel) = h.next() {
+        let mut t = tel.split(',');
+        speed = t.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        energy_fe = t.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        energy_cap_fe = t.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        fuel_ticks = t.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        hover_lock = t.next().is_none_or(|v| v == "1");
+        cabin_sealed = t.next().is_some_and(|v| v == "1");
+        vertical_twr = t.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    }
 
     let mut blocks = Vec::new();
     for line in lines {
@@ -182,6 +222,13 @@ pub fn decode_sync(bytes: &[u8]) -> Option<ClientVessel> {
         blocks,
         min_local,
         max_local,
+        speed,
+        energy_fe,
+        energy_cap_fe,
+        fuel_ticks,
+        hover_lock,
+        cabin_sealed,
+        vertical_twr,
     })
 }
 

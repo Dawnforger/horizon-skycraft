@@ -4,13 +4,16 @@ use crate::game::{self, HelmSnapshot, lock, parse_state_string};
 use crate::render;
 use crate::sim::persistence::VesselRecord;
 use crate::sim::physics::{self, FlightState, PilotInput, VesselPose};
-use crate::sim::vessel::{self, ID_ANCHOR, SampledBlock, VesselStats, assemble_hull};
+use crate::sim::vessel::{
+    self, CAPACITOR_FE, ID_ANCHOR, ID_CAPACITOR, ID_HELM, SampledBlock, THRUSTER_FE, VesselStats,
+    assemble_hull,
+};
 use crate::world_store::SkycraftState;
 use mod_api::{
     BlockEntityPart, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
     BlockEntityTickEvent, BlockPart, BlockShapeKind, BlockUpdateFlags, ClientHost, Direction,
-    EnergyHandler, HostBlockStates, InteractionResult, LevelRef, ServerHost, Text, Transaction,
-    UseItemOnEvent, UseWithoutItemEvent,
+    EnergyHandler, HostBlockStates, InteractionResult, LevelRef, ServerHost, Tag, Text,
+    Transaction, UseItemOnEvent, UseWithoutItemEvent,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -18,6 +21,27 @@ use std::sync::Arc;
 pub const ITEM_WRENCH: &str = "skycraft:shipwright_wrench";
 pub const ID_THRUSTER: &str = "skycraft:aether_thruster";
 pub const ID_BOILER: &str = "skycraft:steam_boiler";
+
+fn hand_charge_gain(item_id: &str) -> Option<u64> {
+    match item_id {
+        "minecraft:redstone" => Some(10_000),
+        "minecraft:redstone_block" => Some(90_000),
+        "minecraft:amethyst_shard" => Some(25_000),
+        "minecraft:amethyst_block" => Some(100_000),
+        "minecraft:glowstone_dust" => Some(15_000),
+        _ => None,
+    }
+}
+
+fn hand_fuel_gain(item_id: &str) -> Option<u64> {
+    match item_id {
+        "minecraft:coal" | "minecraft:charcoal" => Some(1600),
+        "minecraft:coal_block" => Some(16_000),
+        "minecraft:blaze_rod" => Some(2400),
+        id if id.ends_with("_log") || id.ends_with("_planks") => Some(300),
+        _ => None,
+    }
+}
 
 /// BlockPart attached to `skycraft:ship_helm`.
 pub struct ShipHelmPart(pub Arc<SkycraftState>);
@@ -77,6 +101,63 @@ impl BlockPart for ShipHelmPart {
     }
 }
 
+/// BlockPart attached to `skycraft:aether_thruster` and `skycraft:aether_capacitor` for
+/// charge inspection and survival hand-charging (in addition to `ENERGY` cable input).
+pub struct AetherPowerPart {
+    pub state: Arc<SkycraftState>,
+    pub capacity: u64,
+    pub label: &'static str,
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for AetherPowerPart {
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        self.state.ensure_loaded(host);
+        let stored = self.state.get_docked_energy(event.click.pos);
+        if let Some(p) = host.player(event.click.player) {
+            let _ = p.tell(
+                host,
+                Text::literal(format!(
+                    "{}: {stored} / {} FE (charge with Energy cables, Redstone, or Amethyst)",
+                    self.label, self.capacity
+                )),
+            );
+        }
+        Some(InteractionResult::Success)
+    }
+
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let item_id = event
+            .click
+            .stack
+            .map(|s| s.item().id(host))
+            .unwrap_or_default();
+        let gain = hand_charge_gain(&item_id)?;
+        self.state.ensure_loaded(host);
+        let pos = event.click.pos;
+        let added = self.state.add_docked_energy(pos, gain, self.capacity);
+        let stored = self.state.get_docked_energy(pos);
+        self.state.save_docked_state();
+        if let Some(p) = host.player(event.click.player) {
+            let msg = if added > 0 {
+                format!("{}: +{added} FE ({stored} / {} FE)", self.label, self.capacity)
+            } else {
+                format!("{} is already full ({stored} / {} FE)", self.label, self.capacity)
+            };
+            let _ = p.tell(host, Text::literal(msg));
+        }
+        Some(InteractionResult::Success)
+    }
+}
+
 /// BlockPart attached to `skycraft:steam_boiler` for interactive fueling & lit toggle.
 pub struct SteamBoilerPart(pub Arc<SkycraftState>);
 
@@ -92,27 +173,30 @@ impl BlockPart for SteamBoilerPart {
             .stack
             .map(|s| s.item().id(host))
             .unwrap_or_default();
-        let fuel_ticks = match item_id.as_str() {
-            "minecraft:coal" | "minecraft:charcoal" => 1600u64,
-            "minecraft:coal_block" => 16_000,
-            "minecraft:blaze_rod" => 2400,
-            id if id.ends_with("_log") || id.ends_with("_planks") => 300,
-            _ => return None,
-        };
+        let fuel_ticks = hand_fuel_gain(&item_id)?;
+        self.0.ensure_loaded(host);
         let pos = event.click.pos;
-        if let Some(p) = host.player(event.click.player) {
-            let _ = host.set_block_property(pos, "lit", "true");
-            // Top up active vessels currently near this boiler or report starter fuel readiness.
-            let mut fueled = false;
-            for v in lock(&self.0.vessels).values_mut() {
+        let _ = host.set_block_property(pos, "lit", "true");
+        let stored = self.0.add_docked_fuel(pos, fuel_ticks);
+        self.0.save_docked_state();
+
+        // Also top up any active vessel hovering within 12 blocks of this boiler.
+        let mut topped_active = false;
+        for v in lock(&self.0.vessels).values_mut() {
+            let dx = v.record.pose.pos[0] - f64::from(pos[0]);
+            let dy = v.record.pose.pos[1] - f64::from(pos[1]);
+            let dz = v.record.pose.pos[2] - f64::from(pos[2]);
+            if dx * dx + dy * dy + dz * dz <= 144.0 {
                 v.record.flight.fuel_ticks = v.record.flight.fuel_ticks.saturating_add(fuel_ticks);
                 v.dirty = true;
-                fueled = true;
+                topped_active = true;
             }
-            let msg = if fueled {
-                format!("Steam Boiler stoked (+{fuel_ticks} ticks steam pressure).")
+        }
+        if let Some(p) = host.player(event.click.player) {
+            let msg = if topped_active {
+                format!("Steam Boiler stoked (+{fuel_ticks} ticks transferred to nearby ship).")
             } else {
-                format!("Steam Boiler primed with {item_id} (+{fuel_ticks} ticks on launch).")
+                format!("Steam Boiler stoked (+{fuel_ticks} ticks, stored: {stored}t).")
             };
             let _ = p.tell(host, Text::literal(msg));
         }
@@ -214,9 +298,10 @@ impl BlockEntityPart for ShipAnchorPart {
             }
         });
 
+        // Clamp anchor Y inside world build height while pose.pos[1] flies freely into space.
         let new_anchor = [
             pose.pos[0].floor() as i32,
-            pose.pos[1].floor() as i32,
+            (pose.pos[1].floor() as i32).clamp(-60, 315),
             pose.pos[2].floor() as i32,
         ];
 
@@ -255,12 +340,14 @@ impl BlockEntityPart for ShipAnchorPart {
             }
         }
 
-        // Broadcast compact visual/OBB sync snapshot to all connected players.
+        // Broadcast compact visual/OBB/HUD sync snapshot to all connected players.
         let sync_bytes = render::encode_sync(
             &ship_id,
             new_anchor,
             &pose,
-            flight.propeller_spin_deg,
+            &flight,
+            hover_lock,
+            &stats,
             &blocks,
             min_l,
             max_l,
@@ -285,43 +372,31 @@ impl BlockEntityPart for ShipAnchorPart {
     }
 }
 
-/// Energy buffer handler exposed on `skycraft:aether_thruster` via Horizon `ENERGY` capability
-/// so `mekanism_horizon` cables and energy cubes can power airships directly.
+/// Energy buffer handler exposed on `skycraft:aether_thruster` (50k FE) and
+/// `skycraft:aether_capacitor` (250k FE) via Horizon `ENERGY` capability so
+/// `mekanism_horizon` cables and energy cubes can charge ships directly.
 pub struct ThrusterEnergyHandler {
     pub state: Arc<SkycraftState>,
-    #[allow(dead_code)] // Reserved for per-block anchored thruster routing in Slice 2.
     pub pos: [i32; 3],
     pub capacity: u32,
 }
 
 impl EnergyHandler for ThrusterEnergyHandler {
-    fn amount(&self, _host: &mut dyn ServerHost) -> u32 {
-        let map = lock(&self.state.vessels);
-        map.values()
-            .next()
-            .map_or(0, |v| v.record.flight.energy_fe.min(u64::from(u32::MAX)) as u32)
+    fn amount(&self, host: &mut dyn ServerHost) -> u32 {
+        self.state.ensure_loaded(host);
+        self.state
+            .get_docked_energy(self.pos)
+            .min(u64::from(self.capacity)) as u32
     }
 
     fn capacity(&self, _host: &mut dyn ServerHost) -> u32 {
         self.capacity
     }
 
-    fn insert(&self, _host: &mut dyn ServerHost, _tx: &Transaction, amount: u32) -> u32 {
-        let mut map = lock(&self.state.vessels);
-        let Some(v) = map.values_mut().next() else {
-            return 0;
-        };
-        let room = v
-            .record
-            .flight
-            .energy_capacity_fe
-            .saturating_sub(v.record.flight.energy_fe);
-        let taken = u64::from(amount).min(room);
-        v.record.flight.energy_fe += taken;
-        if taken > 0 {
-            v.dirty = true;
-        }
-        taken as u32
+    fn insert(&self, host: &mut dyn ServerHost, _tx: &Transaction, amount: u32) -> u32 {
+        self.state.ensure_loaded(host);
+        self.state
+            .add_docked_energy(self.pos, u64::from(amount), u64::from(self.capacity)) as u32
     }
 
     fn extract(&self, _host: &mut dyn ServerHost, _tx: &Transaction, _amount: u32) -> u32 {
@@ -329,7 +404,7 @@ impl EnergyHandler for ThrusterEnergyHandler {
     }
 }
 
-/// Performs a read-only hull scan from `helm_pos`.
+/// Performs a read-only hull scan from `helm_pos`, capturing BlockEntity SNBT for chests/containers.
 pub fn scan_world_hull(
     host: &dyn ServerHost,
     level: LevelRef,
@@ -342,16 +417,24 @@ pub fn scan_world_hull(
         let shapes = level
             .block_shape(host, st, pos, BlockShapeKind::Collision)
             .unwrap_or_default();
+        let be_nbt = if block_id != ID_ANCHOR {
+            host.block_entity(level, pos)
+                .and_then(|be| be.data(host))
+                .filter(|c| !c.is_empty())
+                .map(|c| mod_api::to_snbt(&Tag::Compound(c)).into_bytes())
+        } else {
+            None
+        };
         Some(SampledBlock {
             block_id,
             properties,
-            be_nbt: None,
+            be_nbt,
             shape_boxes: shapes,
         })
     })
 }
 
-/// Launches a docked vessel at `helm_pos`, enforcing `may_interact` permissions on every block.
+/// Launches a docked vessel at `helm_pos`, transferring per-block FE/fuel and enforcing `may_interact`.
 pub fn launch_vessel(
     state: &SkycraftState,
     host: &mut dyn ServerHost,
@@ -386,15 +469,44 @@ pub fn launch_vessel(
     let owner_name = player.name(host).unwrap_or_else(|| "Captain".to_owned());
     let ship_id = state.new_ship_id(host);
     let pose = VesselPose::at_block(helm_pos, 0.0);
-    let mut flight = FlightState::new(f64::from(helm_pos[1]), assembly.stats.thruster_count);
-    // Grant starter steam pressure from each boiler present so players can immediately test takeoff.
-    if assembly.stats.boiler_count > 0 {
-        flight.fuel_ticks = assembly.stats.boiler_count as u64 * 1200;
+    let mut flight = FlightState::from_stats(f64::from(helm_pos[1]), &assembly.stats);
+
+    // Transfer stored energy and steam fuel from docked blocks into active FlightState.
+    let mut total_fe = 0u64;
+    let mut total_fuel = 0u64;
+    for b in &assembly.blocks {
+        let wp = [
+            helm_pos[0] + b.local[0],
+            helm_pos[1] + b.local[1],
+            helm_pos[2] + b.local[2],
+        ];
+        if b.block_id == ID_CAPACITOR || b.block_id == ID_THRUSTER {
+            total_fe = total_fe.saturating_add(state.take_docked_energy(wp));
+        } else if b.block_id == ID_BOILER {
+            total_fuel = total_fuel.saturating_add(state.take_docked_fuel(wp));
+        }
     }
+    if total_fe == 0 && (assembly.stats.capacitor_count > 0 || assembly.stats.vertical_thruster_count > 0) {
+        // Starter commissioning charge so freshly built starships can immediately test liftoff.
+        total_fe = 25_000 * assembly.stats.capacitor_count.max(1) as u64;
+    }
+    flight.energy_fe = total_fe.min(flight.energy_capacity_fe);
+    flight.fuel_ticks = if total_fuel > 0 {
+        total_fuel
+    } else {
+        assembly.stats.boiler_count as u64 * 1200
+    };
+    state.save_docked_state();
+
+    let vessel_label = if assembly.stats.is_space_capable() {
+        format!("{owner_name}'s Starship")
+    } else {
+        format!("{owner_name}'s Airship")
+    };
 
     let record = VesselRecord::new(
         ship_id.clone(),
-        format!("{owner_name}'s Airship"),
+        vessel_label,
         format!("{player_id:032x}"),
         owner_name,
         "minecraft:overworld".to_owned(),
@@ -436,8 +548,8 @@ pub fn launch_vessel(
     Ok(snap)
 }
 
-/// Safely snaps an active vessel to the nearest 90° grid (or nearby mooring post) and places its
-/// blocks back into the world. Refuses without losing data if any target cell is occupied!
+/// Safely snaps an active vessel to the nearest 90° grid (or nearby mooring post), restores
+/// container NBT, and writes remaining FE/fuel back into docked blocks.
 pub fn snap_dock_vessel(
     state: &SkycraftState,
     host: &mut dyn ServerHost,
@@ -451,12 +563,18 @@ pub fn snap_dock_vessel(
         return Err("Level not loaded".to_owned());
     };
 
-    let (anchor_cell, mut pose, blocks) = {
+    let (anchor_cell, mut pose, blocks, mut remaining_fe, mut remaining_fuel) = {
         let map = lock(&state.vessels);
         let Some(v) = map.get(ship_id) else {
             return Err("Ship not found".to_owned());
         };
-        (v.record.anchor_cell, v.record.pose, v.record.blocks.clone())
+        (
+            v.record.anchor_cell,
+            v.record.pose,
+            v.record.blocks.clone(),
+            v.record.flight.energy_fe,
+            v.record.flight.fuel_ticks,
+        )
     };
 
     // Snap slightly toward a nearby mooring post if one is registered within 6 blocks.
@@ -501,6 +619,10 @@ pub fn snap_dock_vessel(
         let _ = level.set_block(host, anchor_cell, air_state, flags);
     }
 
+    let mut capacitor_positions = Vec::new();
+    let mut thruster_positions = Vec::new();
+    let mut boiler_positions = Vec::new();
+
     for p in &placements {
         let Some(bkey) = host.block_key(p.block_id.as_str()) else {
             continue;
@@ -522,13 +644,162 @@ pub fn snap_dock_vessel(
             continue;
         };
         let _ = level.set_block(host, p.world_pos, bstate, flags);
+
+        // Restore captured container / block-entity SNBT (chests, barrels, shulkers, furnaces...).
+        if let Some(nbt_bytes) = &p.be_nbt
+            && let Ok(snbt) = std::str::from_utf8(nbt_bytes)
+            && let Ok(Tag::Compound(compound)) = mod_api::parse_snbt(snbt)
+            && let Some(be) = host.block_entity(level, p.world_pos)
+        {
+            let _ = be.replace_data(host, compound);
+        }
+
+        if p.block_id == ID_CAPACITOR {
+            capacitor_positions.push(p.world_pos);
+        } else if p.block_id == ID_THRUSTER {
+            thruster_positions.push(p.world_pos);
+        } else if p.block_id == ID_BOILER {
+            boiler_positions.push(p.world_pos);
+        }
     }
+
+    // Write remaining FE back into docked capacitors first, then thrusters.
+    for pos in capacitor_positions {
+        let share = remaining_fe.min(CAPACITOR_FE);
+        state.set_docked_energy(pos, share);
+        remaining_fe -= share;
+    }
+    for pos in thruster_positions {
+        let share = remaining_fe.min(THRUSTER_FE);
+        state.set_docked_energy(pos, share);
+        remaining_fe -= share;
+    }
+    // Distribute remaining fuel evenly across boilers.
+    let boiler_count = boiler_positions.len() as u64;
+    if boiler_count > 0 && remaining_fuel > 0 {
+        let per_boiler = remaining_fuel / boiler_count;
+        let rem = remaining_fuel % boiler_count;
+        for (idx, pos) in boiler_positions.into_iter().enumerate() {
+            let share = per_boiler + u64::from((idx as u64) < rem);
+            state.set_docked_fuel(pos, share);
+            remaining_fuel = remaining_fuel.saturating_sub(share);
+        }
+    }
+    state.save_docked_state();
 
     state.remove_after_dock(ship_id);
     // Tell clients to drop the flying vessel mesh immediately.
     let drop_msg = format!("{ship_id}|DOCKED\n").into_bytes();
     broadcast_ship_sync(host, drop_msg);
     Ok("Ship docked safely.".to_owned())
+}
+
+/// Handles a player right-clicking a block on a flying vessel (via client raycast).
+pub fn interact_onboard_block(
+    state: &SkycraftState,
+    host: &mut dyn ServerHost,
+    player_id: u128,
+    ship_id: &str,
+    local_pos: [i32; 3],
+) {
+    let Some(player) = host.player(player_id) else {
+        return;
+    };
+    let Some(level) = player.level(host) else {
+        return;
+    };
+    let block_id = {
+        let map = lock(&state.vessels);
+        let Some(v) = map.get(ship_id) else {
+            return;
+        };
+        let Some(blk) = v.record.blocks.iter().find(|b| b.local == local_pos) else {
+            return;
+        };
+        blk.block_id.clone()
+    };
+
+    if block_id == ID_HELM {
+        let snap = snapshot_for_helm(state, host, level, [0; 3], Some(ship_id));
+        send_helm_snapshot(host, player_id, &snap);
+        return;
+    }
+
+    let held_item = player
+        .selected_slot(host)
+        .and_then(|slot| {
+            player
+                .inventory_slots(host)?
+                .into_iter()
+                .find(|(idx, _)| *idx as usize == slot)
+                .map(|(_, s)| s.item().id(host))
+        })
+        .unwrap_or_default();
+
+    if block_id == ID_BOILER {
+        if let Some(gain) = hand_fuel_gain(&held_item) {
+            let total = {
+                let mut map = lock(&state.vessels);
+                if let Some(v) = map.get_mut(ship_id) {
+                    v.record.flight.fuel_ticks = v.record.flight.fuel_ticks.saturating_add(gain);
+                    v.dirty = true;
+                    v.record.flight.fuel_ticks
+                } else {
+                    0
+                }
+            };
+            let _ = player.tell(
+                host,
+                Text::literal(format!("Onboard Boiler stoked: +{gain}t (total {total}t).")),
+            );
+        } else {
+            let total = lock(&state.vessels)
+                .get(ship_id)
+                .map_or(0, |v| v.record.flight.fuel_ticks);
+            let _ = player.tell(
+                host,
+                Text::literal(format!("Onboard Steam Fuel: {total} ticks (right-click with coal/blaze rod).")),
+            );
+        }
+        return;
+    }
+
+    if block_id == ID_CAPACITOR || block_id == ID_THRUSTER {
+        if let Some(gain) = hand_charge_gain(&held_item) {
+            let (added, cur, cap) = {
+                let mut map = lock(&state.vessels);
+                if let Some(v) = map.get_mut(ship_id) {
+                    let room = v
+                        .record
+                        .flight
+                        .energy_capacity_fe
+                        .saturating_sub(v.record.flight.energy_fe);
+                    let take = gain.min(room);
+                    v.record.flight.energy_fe += take;
+                    if take > 0 {
+                        v.dirty = true;
+                    }
+                    (take, v.record.flight.energy_fe, v.record.flight.energy_capacity_fe)
+                } else {
+                    (0, 0, 0)
+                }
+            };
+            let _ = player.tell(
+                host,
+                Text::literal(format!("Onboard Aether Grid: +{added} FE ({cur} / {cap} FE).")),
+            );
+        } else {
+            let (cur, cap) = lock(&state.vessels)
+                .get(ship_id)
+                .map_or((0, 0), |v| {
+                    (v.record.flight.energy_fe, v.record.flight.energy_capacity_fe)
+                });
+            let _ = player.tell(
+                host,
+                Text::literal(format!("Onboard Aether FE: {cur} / {cap} FE (right-click with redstone/amethyst).")),
+            );
+        }
+    }
 }
 
 pub fn snapshot_for_helm(
@@ -542,6 +813,7 @@ pub fn snapshot_for_helm(
         && let Some(v) = lock(&state.vessels).get(sid)
     {
         let r = &v.record;
+        let alt = r.pose.pos[1];
         return HelmSnapshot {
             ship_id: r.id.clone(),
             helm_pos: r.anchor_cell,
@@ -553,18 +825,48 @@ pub fn snapshot_for_helm(
             lift_capacity: r.stats.lift_capacity,
             forward_thrust: r.stats.forward_thrust,
             speed: r.flight.horizontal_speed(),
-            altitude: r.pose.pos[1],
+            altitude: alt,
             fuel_ticks: r.flight.fuel_ticks,
             energy_fe: r.flight.energy_fe,
             energy_cap_fe: r.flight.energy_capacity_fe,
             can_fly: r.stats.can_fly(),
             message: r.stats.readiness_summary(),
+            vertical_twr: r.stats.vertical_twr,
+            atmo_density: vessel::atmosphere_density(alt),
+            cabin_sealed: r.stats.cabin_sealed,
+            gyro_count: r.stats.gyro_count,
+            capacitor_count: r.stats.capacitor_count,
         };
     }
 
     match scan_world_hull(host, level, helm_pos) {
         Ok(res) => {
             let st: VesselStats = res.stats;
+            let mut docked_fe = 0u64;
+            let mut docked_fuel = 0u64;
+            for b in &res.blocks {
+                let wp = [
+                    helm_pos[0] + b.local[0],
+                    helm_pos[1] + b.local[1],
+                    helm_pos[2] + b.local[2],
+                ];
+                if b.block_id == ID_CAPACITOR || b.block_id == ID_THRUSTER {
+                    docked_fe = docked_fe.saturating_add(state.get_docked_energy(wp));
+                } else if b.block_id == ID_BOILER {
+                    docked_fuel = docked_fuel.saturating_add(state.get_docked_fuel(wp));
+                }
+            }
+            let alt = f64::from(helm_pos[1]);
+            let cap_fe = if st.energy_capacity_fe > 0 {
+                st.energy_capacity_fe
+            } else {
+                THRUSTER_FE
+            };
+            let fuel_display = if docked_fuel > 0 {
+                docked_fuel
+            } else {
+                st.boiler_count as u64 * 1200
+            };
             HelmSnapshot {
                 ship_id: String::new(),
                 helm_pos,
@@ -576,12 +878,17 @@ pub fn snapshot_for_helm(
                 lift_capacity: st.lift_capacity,
                 forward_thrust: st.forward_thrust,
                 speed: 0.0,
-                altitude: f64::from(helm_pos[1]),
-                fuel_ticks: st.boiler_count as u64 * 1200,
-                energy_fe: 0,
-                energy_cap_fe: 50_000 * st.thruster_count.max(1) as u64,
+                altitude: alt,
+                fuel_ticks: fuel_display,
+                energy_fe: docked_fe.min(cap_fe),
+                energy_cap_fe: cap_fe,
                 can_fly: st.can_fly(),
                 message: st.readiness_summary(),
+                vertical_twr: st.vertical_twr,
+                atmo_density: vessel::atmosphere_density(alt),
+                cabin_sealed: st.cabin_sealed,
+                gyro_count: st.gyro_count,
+                capacitor_count: st.capacitor_count,
             }
         }
         Err(e) => HelmSnapshot {

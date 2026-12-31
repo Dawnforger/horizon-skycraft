@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "skycraft:block/aether_capacitor_top",
+    "bottom": "skycraft:block/aether_capacitor_top",
+    "side": "skycraft:block/aether_capacitor_side"
+  }
+}

@@ -14,6 +14,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const STORE_EXT: &str = "bin";
+const DOCKED_MAGIC: [u8; 4] = *b"DKS1";
 const FLUSH_INTERVAL_TICKS: u64 = 20;
 
 /// One active vessel kept in memory with its backing append-log file.
@@ -34,6 +35,10 @@ pub struct SkycraftState {
     next_seq: AtomicU64,
     pub vessels: Mutex<BTreeMap<String, ActiveVessel>>,
     pub mooring_posts: Mutex<BTreeSet<[i32; 3]>>,
+    pub docked_energy: Mutex<BTreeMap<[i32; 3], u64>>,
+    pub docked_fuel: Mutex<BTreeMap<[i32; 3], u64>>,
+    docked_log: Mutex<Option<AppendLog>>,
+    docked_dirty: Mutex<bool>,
     pub loaded_world: Mutex<Option<PathBuf>>,
     pub grounded_players: Mutex<BTreeMap<u128, GroundedEntry>>,
     pub server_tick: AtomicU64,
@@ -42,6 +47,10 @@ pub struct SkycraftState {
 impl SkycraftState {
     pub fn ship_dir(host: &dyn ServerHost) -> Option<PathBuf> {
         Some(host.world_dir()?.join("skycraft").join("ships"))
+    }
+
+    pub fn docked_store_path(host: &dyn ServerHost) -> Option<PathBuf> {
+        Some(host.world_dir()?.join("skycraft").join("docked_state.bin"))
     }
 
     pub fn new_ship_id(&self, host: &dyn ServerHost) -> String {
@@ -56,7 +65,7 @@ impl SkycraftState {
         }
     }
 
-    /// Loads every persisted vessel record from `world/skycraft/ships/` once per world session.
+    /// Loads every persisted vessel record and docked energy/fuel state once per world session.
     pub fn ensure_loaded(&self, host: &dyn ServerHost) {
         let Some(dir) = Self::ship_dir(host) else {
             return;
@@ -67,6 +76,19 @@ impl SkycraftState {
                 return;
             }
             *lw = Some(dir.clone());
+        }
+
+        if let Some(docked_path) = Self::docked_store_path(host)
+            && let Ok((log, frames)) = AppendLog::open_and_read(docked_path)
+        {
+            if let Some(last) = frames.last()
+                && let Some((energy, fuel)) = decode_docked_state(last)
+            {
+                *lock(&self.docked_energy) = energy;
+                *lock(&self.docked_fuel) = fuel;
+            }
+            *lock(&self.docked_log) = Some(log);
+            *lock(&self.docked_dirty) = false;
         }
 
         let ids = append_store::list_store_ids(&dir, STORE_EXT).unwrap_or_default();
@@ -213,4 +235,170 @@ impl SkycraftState {
         let map = lock(&self.vessels);
         (map.len(), map.values().map(|v| v.record.stats.block_count).sum())
     }
+
+    pub fn get_docked_energy(&self, pos: [i32; 3]) -> u64 {
+        lock(&self.docked_energy).get(&pos).copied().unwrap_or(0)
+    }
+
+    pub fn add_docked_energy(&self, pos: [i32; 3], amount: u64, cap: u64) -> u64 {
+        let mut map = lock(&self.docked_energy);
+        let cur = map.get(&pos).copied().unwrap_or(0);
+        let room = cap.saturating_sub(cur);
+        let added = amount.min(room);
+        if added > 0 {
+            map.insert(pos, cur + added);
+            *lock(&self.docked_dirty) = true;
+        }
+        added
+    }
+
+    pub fn set_docked_energy(&self, pos: [i32; 3], amount: u64) {
+        let mut map = lock(&self.docked_energy);
+        if amount == 0 {
+            if map.remove(&pos).is_some() {
+                *lock(&self.docked_dirty) = true;
+            }
+        } else {
+            map.insert(pos, amount);
+            *lock(&self.docked_dirty) = true;
+        }
+    }
+
+    pub fn take_docked_energy(&self, pos: [i32; 3]) -> u64 {
+        let taken = lock(&self.docked_energy).remove(&pos).unwrap_or(0);
+        if taken > 0 {
+            *lock(&self.docked_dirty) = true;
+        }
+        taken
+    }
+
+    pub fn get_docked_fuel(&self, pos: [i32; 3]) -> u64 {
+        lock(&self.docked_fuel).get(&pos).copied().unwrap_or(0)
+    }
+
+    pub fn add_docked_fuel(&self, pos: [i32; 3], ticks: u64) -> u64 {
+        let mut map = lock(&self.docked_fuel);
+        let next = map.get(&pos).copied().unwrap_or(0).saturating_add(ticks);
+        map.insert(pos, next);
+        *lock(&self.docked_dirty) = true;
+        next
+    }
+
+    pub fn set_docked_fuel(&self, pos: [i32; 3], ticks: u64) {
+        let mut map = lock(&self.docked_fuel);
+        if ticks == 0 {
+            if map.remove(&pos).is_some() {
+                *lock(&self.docked_dirty) = true;
+            }
+        } else {
+            map.insert(pos, ticks);
+            *lock(&self.docked_dirty) = true;
+        }
+    }
+
+    pub fn take_docked_fuel(&self, pos: [i32; 3]) -> u64 {
+        let taken = lock(&self.docked_fuel).remove(&pos).unwrap_or(0);
+        if taken > 0 {
+            *lock(&self.docked_dirty) = true;
+        }
+        taken
+    }
+
+    /// Persists docked energy and fuel buffers to `world/skycraft/docked_state.bin` if dirty.
+    pub fn save_docked_state(&self) {
+        let dirty = {
+            let mut d = lock(&self.docked_dirty);
+            let prev = *d;
+            *d = false;
+            prev
+        };
+        if !dirty {
+            return;
+        }
+        let energy = lock(&self.docked_energy).clone();
+        let fuel = lock(&self.docked_fuel).clone();
+        let bytes = encode_docked_state(&energy, &fuel);
+        if let Some(log) = lock(&self.docked_log).as_mut() {
+            let _ = log.append_snapshot(&bytes);
+        }
+    }
+}
+
+pub fn encode_docked_state(
+    energy: &BTreeMap<[i32; 3], u64>,
+    fuel: &BTreeMap<[i32; 3], u64>,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(12 + (energy.len() + fuel.len()) * 20);
+    out.extend_from_slice(&DOCKED_MAGIC);
+    out.extend_from_slice(&(energy.len() as u32).to_le_bytes());
+    for (pos, val) in energy {
+        for c in pos {
+            out.extend_from_slice(&c.to_le_bytes());
+        }
+        out.extend_from_slice(&val.to_le_bytes());
+    }
+    out.extend_from_slice(&(fuel.len() as u32).to_le_bytes());
+    for (pos, val) in fuel {
+        for c in pos {
+            out.extend_from_slice(&c.to_le_bytes());
+        }
+        out.extend_from_slice(&val.to_le_bytes());
+    }
+    out
+}
+
+type DockedMaps = (BTreeMap<[i32; 3], u64>, BTreeMap<[i32; 3], u64>);
+
+pub fn decode_docked_state(bytes: &[u8]) -> Option<DockedMaps> {
+    if bytes.len() < 8 || bytes[..4] != DOCKED_MAGIC {
+        return None;
+    }
+    let mut idx = 4usize;
+    let read_u32 = |b: &[u8], i: &mut usize| -> Option<u32> {
+        let end = i.checked_add(4)?;
+        let arr: [u8; 4] = b.get(*i..end)?.try_into().ok()?;
+        *i = end;
+        Some(u32::from_le_bytes(arr))
+    };
+    let read_i32 = |b: &[u8], i: &mut usize| -> Option<i32> {
+        let end = i.checked_add(4)?;
+        let arr: [u8; 4] = b.get(*i..end)?.try_into().ok()?;
+        *i = end;
+        Some(i32::from_le_bytes(arr))
+    };
+    let read_u64 = |b: &[u8], i: &mut usize| -> Option<u64> {
+        let end = i.checked_add(8)?;
+        let arr: [u8; 8] = b.get(*i..end)?.try_into().ok()?;
+        *i = end;
+        Some(u64::from_le_bytes(arr))
+    };
+
+    let mut energy = BTreeMap::new();
+    let e_count = read_u32(bytes, &mut idx)? as usize;
+    if e_count > 65_536 {
+        return None;
+    }
+    for _ in 0..e_count {
+        let pos = [
+            read_i32(bytes, &mut idx)?,
+            read_i32(bytes, &mut idx)?,
+            read_i32(bytes, &mut idx)?,
+        ];
+        energy.insert(pos, read_u64(bytes, &mut idx)?);
+    }
+
+    let mut fuel = BTreeMap::new();
+    let f_count = read_u32(bytes, &mut idx)? as usize;
+    if f_count > 65_536 {
+        return None;
+    }
+    for _ in 0..f_count {
+        let pos = [
+            read_i32(bytes, &mut idx)?,
+            read_i32(bytes, &mut idx)?,
+            read_i32(bytes, &mut idx)?,
+        ];
+        fuel.insert(pos, read_u64(bytes, &mut idx)?);
+    }
+    Some((energy, fuel))
 }

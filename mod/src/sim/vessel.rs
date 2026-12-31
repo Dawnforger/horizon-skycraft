@@ -10,17 +10,82 @@ pub const ID_ANCHOR: &str = "skycraft:ship_anchor";
 pub const ID_BALLOON: &str = "skycraft:balloon_envelope";
 pub const ID_PROPELLER: &str = "skycraft:ship_propeller";
 pub const ID_THRUSTER: &str = "skycraft:aether_thruster";
+pub const ID_CAPACITOR: &str = "skycraft:aether_capacitor";
+pub const ID_GYRO: &str = "skycraft:rcs_gyro";
 pub const ID_BOILER: &str = "skycraft:steam_boiler";
 pub const ID_BALLAST: &str = "skycraft:ballast_tank";
 pub const ID_MOORING: &str = "skycraft:mooring_post";
 
-/// Functional role of a block inside an airship hull.
+/// Altitude where atmosphere starts thinning out (full 100% density below this).
+pub const ATMO_FULL_Y: f64 = 160.0;
+/// Altitude where unpressurized cabins get a thin-atmosphere warning.
+pub const THIN_ATMO_Y: f64 = 240.0;
+/// Karman line: zero atmospheric density and microgravity above this altitude.
+pub const KARMAN_Y: f64 = 280.0;
+
+/// Vertical lift thrust provided by one downward-facing `skycraft:aether_thruster`.
+pub const THRUSTER_VERTICAL_LIFT: f64 = 28.0;
+/// Horizontal vacuum thrust provided by one `skycraft:aether_thruster`.
+pub const THRUSTER_FORWARD_THRUST: f64 = 22.0;
+/// Vacuum yaw torque provided by one `skycraft:rcs_gyro`.
+pub const GYRO_YAW_TORQUE: f64 = 24.0;
+/// Energy capacity (FE) per `skycraft:aether_capacitor`.
+pub const CAPACITOR_FE: u64 = 250_000;
+/// Energy capacity (FE) per `skycraft:aether_thruster`.
+pub const THRUSTER_FE: u64 = 50_000;
+
+/// Atmospheric flight regime for telemetry, UI badges, and physics tuning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlightRegime {
+    Atmosphere,
+    Stratosphere,
+    Space,
+}
+
+impl FlightRegime {
+    /// Short uppercase badge suitable for the Helm Dashboard and Pilot HUD.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Atmosphere => "ATMO",
+            Self::Stratosphere => "STRATO",
+            Self::Space => "SPACE",
+        }
+    }
+}
+
+/// Smooth atmospheric density curve: `1.0` at `Y <= 160`, cosine taper to `0.0` at `Y >= 280`.
+pub fn atmosphere_density(y: f64) -> f64 {
+    if y <= ATMO_FULL_Y {
+        1.0
+    } else if y >= KARMAN_Y {
+        0.0
+    } else {
+        let t = (y - ATMO_FULL_Y) / (KARMAN_Y - ATMO_FULL_Y);
+        0.5 * (1.0 + (std::f64::consts::PI * t).cos())
+    }
+}
+
+/// Classifies the current flight regime from world altitude `y`.
+pub fn flight_regime(y: f64) -> FlightRegime {
+    let rho = atmosphere_density(y);
+    if rho > 0.65 {
+        FlightRegime::Atmosphere
+    } else if rho > 0.0 {
+        FlightRegime::Stratosphere
+    } else {
+        FlightRegime::Space
+    }
+}
+
+/// Functional role of a block inside an airship or spaceship hull.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BlockRole {
     Helm,
     Balloon,
     Propeller,
     Thruster,
+    Capacitor,
+    Gyro,
     Boiler,
     Ballast,
     Seat,
@@ -36,6 +101,8 @@ impl BlockRole {
             ID_BALLOON => Self::Balloon,
             ID_PROPELLER => Self::Propeller,
             ID_THRUSTER => Self::Thruster,
+            ID_CAPACITOR => Self::Capacitor,
+            ID_GYRO => Self::Gyro,
             ID_BOILER => Self::Boiler,
             ID_BALLAST => Self::Ballast,
             id if id.contains("seat") || id.ends_with("_stairs") && id.contains("chair") => {
@@ -55,13 +122,15 @@ impl BlockRole {
         }
     }
 
-    /// Relative structural mass in airship mass units.
+    /// Relative structural mass in vessel mass units.
     pub fn mass(self, block_id: &str) -> f64 {
         match self {
             Self::Balloon => 0.25,
             Self::Helm => 2.0,
             Self::Propeller => 1.5,
             Self::Thruster => 3.0,
+            Self::Capacitor => 4.0,
+            Self::Gyro => 2.5,
             Self::Boiler => 6.0,
             Self::Ballast => 4.0,
             Self::Seat => 1.0,
@@ -90,7 +159,7 @@ impl BlockRole {
         }
     }
 
-    /// Lift provided by this block (balloon envelopes lift ~12 mass units each).
+    /// Lift provided by this block (balloon envelopes lift ~12 mass units each in full atmosphere).
     pub fn lift(self) -> f64 {
         match self {
             Self::Balloon => 12.0,
@@ -102,7 +171,7 @@ impl BlockRole {
     pub fn thrust(self) -> f64 {
         match self {
             Self::Propeller => 10.0,
-            Self::Thruster => 18.0,
+            Self::Thruster => THRUSTER_FORWARD_THRUST,
             _ => 0.0,
         }
     }
@@ -200,26 +269,46 @@ pub struct VesselStats {
     pub balloon_count: usize,
     pub propeller_count: usize,
     pub thruster_count: usize,
+    pub capacitor_count: usize,
+    pub gyro_count: usize,
+    pub vertical_thruster_count: usize,
     pub boiler_count: usize,
     pub ballast_count: usize,
     pub storage_count: usize,
     pub mass: f64,
     pub lift_capacity: f64,
+    pub atmo_thrust: f64,
+    pub vacuum_thrust: f64,
     pub forward_thrust: f64,
+    pub vertical_thrust: f64,
     pub yaw_torque: f64,
+    pub vacuum_yaw_torque: f64,
+    pub vertical_twr: f64,
+    pub cabin_sealed: bool,
+    pub energy_capacity_fe: u64,
     pub center_of_mass: [f64; 3],
     pub min_local: [i32; 3],
     pub max_local: [i32; 3],
 }
 
 impl VesselStats {
-    /// Whether the hull has exactly one helm and enough buoyancy to lift off.
+    /// Whether the hull has exactly one helm and enough buoyancy OR rocket vertical thrust to lift off.
     pub fn can_fly(&self) -> bool {
-        self.helm_count == 1 && self.block_count > 0 && self.lift_capacity + 1e-6 >= self.mass
+        self.helm_count == 1
+            && self.block_count > 0
+            && (self.lift_capacity + 1e-6 >= self.mass || self.vertical_twr + 1e-6 >= 1.0)
     }
 
-    /// Additional balloon envelopes needed before takeoff (0 if buoyant).
+    /// Whether the vessel can launch without balloons and operate in vacuum past the Karman line.
+    pub fn is_space_capable(&self) -> bool {
+        self.vertical_twr + 1e-6 >= 1.0 && self.thruster_count > 0
+    }
+
+    /// Additional balloon envelopes needed before buoyant takeoff (0 if buoyant or rocket-capable).
     pub fn balloons_needed(&self) -> usize {
+        if self.vertical_twr + 1e-6 >= 1.0 {
+            return 0;
+        }
         let deficit = self.mass - self.lift_capacity;
         if deficit <= 1e-6 {
             0
@@ -239,12 +328,19 @@ impl VesselStats {
         }
         let needed = self.balloons_needed();
         if needed > 0 {
-            return format!("Too heavy: add {needed} more Balloon Envelope(s)");
+            return format!(
+                "Too heavy: add {needed} Balloon(s) or downward Thruster(s) (TWR {:.2})",
+                self.vertical_twr
+            );
+        }
+        if self.is_space_capable() {
+            let cabin = if self.cabin_sealed { "SEALED" } else { "OPEN" };
+            return format!("Spaceship Ready (TWR {:.2}, Cabin {cabin})", self.vertical_twr);
         }
         if self.propeller_count == 0 && self.thruster_count == 0 {
             return "Ready to hover (add Propeller or Thruster to fly)".to_owned();
         }
-        "Ready for launch".to_owned()
+        "Airship Ready (Atmo ceiling ~Y 240)".to_owned()
     }
 }
 
@@ -372,7 +468,73 @@ where
     })
 }
 
-/// Computes vessel mass, lift, thrust, center of mass, and bounds from captured blocks.
+/// Checks whether the interior cell adjacent to the Ship Helm `[0, 0, 0]` is completely enclosed
+/// by hull blocks (deterministic bounded 3D flood-fill).
+pub fn check_cabin_sealed(blocks: &[VesselBlock], min_local: [i32; 3], max_local: [i32; 3]) -> bool {
+    const MAX_INTERIOR_CELLS: usize = 4096;
+    const PRIORITY_DIRS: [[i32; 3]; 6] = [
+        [0, 1, 0],
+        [0, 0, 1],
+        [0, 0, -1],
+        [1, 0, 0],
+        [-1, 0, 0],
+        [0, -1, 0],
+    ];
+
+    if blocks.is_empty() {
+        return false;
+    }
+    let occupied: BTreeSet<[i32; 3]> = blocks
+        .iter()
+        .filter(|b| b.block_id != ID_ANCHOR)
+        .map(|b| b.local)
+        .collect();
+
+    let Some(helm_pos) = blocks.iter().find(|b| b.block_id == ID_HELM).map(|b| b.local) else {
+        return false;
+    };
+
+    // Start from the first empty interior cell touching the helm.
+    let Some(seed) = PRIORITY_DIRS
+        .iter()
+        .map(|d| [helm_pos[0] + d[0], helm_pos[1] + d[1], helm_pos[2] + d[2]])
+        .find(|p| !occupied.contains(p))
+    else {
+        return false;
+    };
+
+    let mut visited: BTreeSet<[i32; 3]> = BTreeSet::new();
+    let mut queue: VecDeque<[i32; 3]> = VecDeque::new();
+    visited.insert(seed);
+    queue.push_back(seed);
+
+    while let Some(cur) = queue.pop_front() {
+        // Escaped the vessel's bounding box -> open deck, not pressurized!
+        if cur[0] < min_local[0]
+            || cur[0] > max_local[0]
+            || cur[1] < min_local[1]
+            || cur[1] > max_local[1]
+            || cur[2] < min_local[2]
+            || cur[2] > max_local[2]
+        {
+            return false;
+        }
+        if visited.len() > MAX_INTERIOR_CELLS {
+            return false;
+        }
+        for d in DIRS_6 {
+            let next = [cur[0] + d[0], cur[1] + d[1], cur[2] + d[2]];
+            if occupied.contains(&next) || visited.contains(&next) {
+                continue;
+            }
+            visited.insert(next);
+            queue.push_back(next);
+        }
+    }
+    true
+}
+
+/// Computes vessel mass, lift, directional thrust, TWR, cabin seal, energy cap, and bounds.
 pub fn compute_stats(blocks: &[VesselBlock]) -> VesselStats {
     let mut stats = VesselStats {
         block_count: blocks.len(),
@@ -380,13 +542,23 @@ pub fn compute_stats(blocks: &[VesselBlock]) -> VesselStats {
         balloon_count: 0,
         propeller_count: 0,
         thruster_count: 0,
+        capacitor_count: 0,
+        gyro_count: 0,
+        vertical_thruster_count: 0,
         boiler_count: 0,
         ballast_count: 0,
         storage_count: 0,
         mass: 0.0,
         lift_capacity: 0.0,
+        atmo_thrust: 0.0,
+        vacuum_thrust: 0.0,
         forward_thrust: 0.0,
+        vertical_thrust: 0.0,
         yaw_torque: 0.0,
+        vacuum_yaw_torque: 0.0,
+        vertical_twr: 0.0,
+        cabin_sealed: false,
+        energy_capacity_fe: 0,
         center_of_mass: [0.0; 3],
         min_local: [i32::MAX; 3],
         max_local: [i32::MIN; 3],
@@ -400,11 +572,38 @@ pub fn compute_stats(blocks: &[VesselBlock]) -> VesselStats {
     let mut weighted_sum = [0.0f64; 3];
     for b in blocks {
         let role = BlockRole::classify(&b.block_id);
+        let lever = (f64::from(b.local[0]).powi(2) + f64::from(b.local[2]).powi(2))
+            .sqrt()
+            .max(1.0);
         match role {
             BlockRole::Helm => stats.helm_count += 1,
             BlockRole::Balloon => stats.balloon_count += 1,
-            BlockRole::Propeller => stats.propeller_count += 1,
-            BlockRole::Thruster => stats.thruster_count += 1,
+            BlockRole::Propeller => {
+                stats.propeller_count += 1;
+                stats.atmo_thrust += role.thrust();
+                stats.yaw_torque += role.thrust() * 0.45 * lever;
+            }
+            BlockRole::Thruster => {
+                stats.thruster_count += 1;
+                let facing = b.properties.get("facing").map(String::as_str);
+                if facing == Some("down") {
+                    stats.vertical_thruster_count += 1;
+                    stats.vertical_thrust += THRUSTER_VERTICAL_LIFT;
+                    // Slight gimbal vectoring so pure VTOL saucers retain crisp horizontal control.
+                    stats.vacuum_thrust += THRUSTER_FORWARD_THRUST * 0.25;
+                } else {
+                    stats.vacuum_thrust += THRUSTER_FORWARD_THRUST;
+                }
+                let torque = THRUSTER_FORWARD_THRUST * 0.45 * lever;
+                stats.yaw_torque += torque;
+                stats.vacuum_yaw_torque += torque;
+            }
+            BlockRole::Capacitor => stats.capacitor_count += 1,
+            BlockRole::Gyro => {
+                stats.gyro_count += 1;
+                stats.yaw_torque += GYRO_YAW_TORQUE;
+                stats.vacuum_yaw_torque += GYRO_YAW_TORQUE;
+            }
             BlockRole::Boiler => stats.boiler_count += 1,
             BlockRole::Ballast => stats.ballast_count += 1,
             BlockRole::Storage => stats.storage_count += 1,
@@ -413,12 +612,6 @@ pub fn compute_stats(blocks: &[VesselBlock]) -> VesselStats {
         let m = role.mass(&b.block_id);
         stats.mass += m;
         stats.lift_capacity += role.lift();
-        stats.forward_thrust += role.thrust();
-        // Thrust blocks farther from center provide greater turning leverage.
-        let lever = (f64::from(b.local[0]).powi(2) + f64::from(b.local[2]).powi(2))
-            .sqrt()
-            .max(1.0);
-        stats.yaw_torque += role.thrust() * 0.45 * lever;
 
         for (i, w) in weighted_sum.iter_mut().enumerate() {
             *w += (f64::from(b.local[i]) + 0.5) * m;
@@ -427,14 +620,18 @@ pub fn compute_stats(blocks: &[VesselBlock]) -> VesselStats {
         }
     }
 
-    // Even a compact helm+balloon ship retains responsive yaw control via rudder bias.
+    stats.forward_thrust = stats.atmo_thrust + stats.vacuum_thrust;
     stats.yaw_torque = stats.yaw_torque.max(8.0);
+    stats.energy_capacity_fe = (stats.thruster_count as u64 * THRUSTER_FE)
+        + (stats.capacitor_count as u64 * CAPACITOR_FE);
     if stats.mass > 0.0 {
+        stats.vertical_twr = stats.vertical_thrust / stats.mass;
         stats.center_of_mass = [
             weighted_sum[0] / stats.mass,
             weighted_sum[1] / stats.mass,
             weighted_sum[2] / stats.mass,
         ];
     }
+    stats.cabin_sealed = check_cabin_sealed(blocks, stats.min_local, stats.max_local);
     stats
 }

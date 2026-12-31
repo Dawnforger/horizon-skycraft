@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "GCG",
+    "CDC",
+    "GCG"
+  ],
+  "key": {
+    "G": "minecraft:gold_ingot",
+    "C": "minecraft:copper_ingot",
+    "D": "minecraft:compass"
+  },
+  "result": {
+    "id": "skycraft:rcs_gyro",
+    "count": 1
+  }
+}

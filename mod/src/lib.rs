@@ -19,11 +19,13 @@ mod world_store;
 
 use game::{HelmAction, HelmSnapshot, MOD_ID, lock};
 use mod_api::{
-    ClientHost, ClientTickPostEvent, Command, ENERGY, Flow, Hooks, HostSide, IPayloadContext,
-    IPayloadHandler, LevelTickPostEvent, MovementInputV2Event, PayloadBytes, PayloadHandleError,
-    PlayerTickPostEvent, RegisterCommandsEvent, Registrar, RegistrationContext,
-    RunModCommandEvent, ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent,
-    ScreenRenderPostEvent, ServerHost, Text, WorldSavedEvent, horizon_mod,
+    ClientHost, ClientTickPostEvent, Command, ENERGY, Flow, Hand, Hooks, HostSide,
+    IPayloadContext, IPayloadHandler, InteractionAttempt, InteractionKey,
+    InteractionKeyMappingTriggeredEvent, LevelTickPostEvent, MovementInputV2Event, PayloadBytes,
+    PayloadHandleError, PlayerTickPostEvent, PlayerTickPreEvent, RegisterCommandsEvent, Registrar,
+    RegistrationContext, RenderGuiPostEvent, RunModCommandEvent, ScreenKeyPressedPreEvent,
+    ScreenMouseButtonPressedPreEvent, ScreenRenderPostEvent, ServerHost, Text, WorldSavedEvent,
+    horizon_mod,
 };
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -185,6 +187,9 @@ impl IPayloadHandler for HelmActionServer {
                 let snap = blocks::snapshot_for_helm(&self.0, host, level, helm_pos, sid);
                 blocks::send_helm_snapshot(host, player_id, &snap);
             }
+            HelmAction::InteractOnboard { ship_id, local_pos } => {
+                blocks::interact_onboard_block(&self.0, host, player_id, &ship_id, local_pos);
+            }
         }
         Ok(())
     }
@@ -283,7 +288,24 @@ impl Hooks for SkycraftMod {
                 Some(Box::new(blocks::ThrusterEnergyHandler {
                     state: s_eng.clone(),
                     pos: at.pos,
-                    capacity: 50_000,
+                    capacity: sim::vessel::THRUSTER_FE as u32,
+                }))
+            } else {
+                None
+            }
+        });
+
+        let capacitor_be = r
+            .block_entity_type("skycraft:aether_capacitor")
+            .blocks(&[sim::vessel::ID_CAPACITOR])
+            .build();
+        let s_cap = s.clone();
+        r.block_entity_capability(&ENERGY, &capacitor_be, move |_, at| {
+            if blocks::is_energy_side(at.side) {
+                Some(Box::new(blocks::ThrusterEnergyHandler {
+                    state: s_cap.clone(),
+                    pos: at.pos,
+                    capacity: sim::vessel::CAPACITOR_FE as u32,
                 }))
             } else {
                 None
@@ -297,6 +319,26 @@ impl Hooks for SkycraftMod {
         let boiler_key = r.block_key(blocks::ID_BOILER);
         r.block_part(boiler_key, blocks::SteamBoilerPart(s.clone()));
 
+        let thruster_key = r.block_key(blocks::ID_THRUSTER);
+        r.block_part(
+            thruster_key,
+            blocks::AetherPowerPart {
+                state: s.clone(),
+                capacity: sim::vessel::THRUSTER_FE,
+                label: "Aether Thruster",
+            },
+        );
+
+        let capacitor_key = r.block_key(sim::vessel::ID_CAPACITOR);
+        r.block_part(
+            capacitor_key,
+            blocks::AetherPowerPart {
+                state: s.clone(),
+                capacity: sim::vessel::CAPACITOR_FE,
+                label: "Aether Capacitor",
+            },
+        );
+
         let mooring_key = r.block_key(sim::vessel::ID_MOORING);
         r.block_part(mooring_key, blocks::MooringPostPart(s));
     }
@@ -305,12 +347,19 @@ impl Hooks for SkycraftMod {
         if let HostSide::Server(server) = host {
             self.state.server_tick.fetch_add(1, Ordering::Relaxed);
             self.state.flush_dirty();
+            self.state.save_docked_state();
             solid::server_level_tick(&self.state, server, event.level);
         }
     }
 
+    fn player_tick_pre(&self, host: HostSide, _event: &mut PlayerTickPreEvent) {
+        if let HostSide::Client(client) = host {
+            solid::client_player_tick(client);
+        }
+    }
+
     fn player_tick_post(&self, _host: HostSide, _event: &mut PlayerTickPostEvent) {
-        // Player carry runs client-side in `client_tick_post`; server resets fall distance on motion sync.
+        // Local player riding runs in `player_tick_pre` before vanilla player motion.
     }
 
     fn world_saved(&self, _host: &mut dyn ServerHost, _event: &mut WorldSavedEvent) {
@@ -318,12 +367,68 @@ impl Hooks for SkycraftMod {
         for id in ids {
             self.state.flush_one(&id);
         }
+        self.state.save_docked_state();
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         helm_ui::flush_outbox(host);
         pilot::flush(host);
-        solid::client_player_tick(host);
+    }
+
+    fn interaction_key_mapping_triggered(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut InteractionKeyMappingTriggeredEvent,
+    ) -> Flow {
+        if event.key != InteractionKey::Use
+            || event.attempt != InteractionAttempt::Press
+            || event.hand != Hand::Main
+            || host.mod_screen().is_some()
+        {
+            return Flow::Continue;
+        }
+        let vessels = render::all();
+        if vessels.is_empty() {
+            return Flow::Continue;
+        }
+        let Some(player) = host.local_player() else {
+            return Flow::Continue;
+        };
+        let (Some(eye), Some(look)) = (
+            player.entity().eye_position(host),
+            player.entity().view_vector(host),
+        ) else {
+            return Flow::Continue;
+        };
+
+        let mut best: Option<(f64, String, [i32; 3], String)> = None;
+        for v in &vessels {
+            if let Some(hit) = sim::obb::raycast_vessel(eye, look, 6.5, &v.pose, &v.blocks)
+                && best.as_ref().is_none_or(|b| hit.distance < b.0)
+            {
+                best = Some((hit.distance, v.id.clone(), hit.local_pos, hit.block_id));
+            }
+        }
+        let Some((_, ship_id, local_pos, block_id)) = best else {
+            return Flow::Continue;
+        };
+        if matches!(
+            block_id.as_str(),
+            sim::vessel::ID_HELM
+                | sim::vessel::ID_BOILER
+                | sim::vessel::ID_CAPACITOR
+                | sim::vessel::ID_THRUSTER
+        ) {
+            let act = HelmAction::InteractOnboard { ship_id, local_pos };
+            let _ = host.send_payload_to_server(&game::helm_action_channel(), act.to_payload());
+            event.swing_hand = true;
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
+    fn render_gui_post(&self, _host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
+        helm_ui::render_flight_hud(event.draw, event.corners);
     }
 
     fn movement_input_v2(&self, _host: &dyn ClientHost, event: &mut MovementInputV2Event) {
@@ -404,9 +509,14 @@ mod payload_tests {
             altitude: 96.5,
             fuel_ticks: 900,
             energy_fe: 12_500,
-            energy_cap_fe: 50_000,
+            energy_cap_fe: 300_000,
             can_fly: true,
-            message: "Ready for launch".to_owned(),
+            message: "Spaceship Ready (TWR 1.24, Cabin SEALED)".to_owned(),
+            vertical_twr: 1.244,
+            atmo_density: 1.0,
+            cabin_sealed: true,
+            gyro_count: 2,
+            capacitor_count: 1,
         };
         let encoded = snap.to_payload();
         let decoded = HelmSnapshot::from_payload(&encoded.0).unwrap();
@@ -416,6 +526,15 @@ mod payload_tests {
             helm_pos: [10, 80, -20],
         };
         assert_eq!(HelmAction::from_payload(&act.to_payload().0), Some(act));
+
+        let onboard = HelmAction::InteractOnboard {
+            ship_id: "ship-1-0001".to_owned(),
+            local_pos: [1, 0, -2],
+        };
+        assert_eq!(
+            HelmAction::from_payload(&onboard.to_payload().0),
+            Some(onboard)
+        );
     }
 
     #[test]
@@ -441,7 +560,7 @@ mod payload_tests {
 
     #[test]
     fn client_ship_sync_roundtrip() {
-        let pose = sim::physics::VesselPose::at_block([5, 100, -5], 45.0);
+        let pose = sim::physics::VesselPose::at_block([5, 295, -5], 45.0);
         let mut props = std::collections::BTreeMap::new();
         props.insert("facing".to_owned(), "east".to_owned());
         let blocks = vec![sim::vessel::VesselBlock {
@@ -451,11 +570,23 @@ mod payload_tests {
             be_nbt: None,
             shape_boxes: vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]],
         }];
+        let mut stats = sim::vessel::compute_stats(&blocks);
+        stats.cabin_sealed = true;
+        stats.vertical_twr = 1.5;
+        let mut flight = sim::physics::FlightState::new(295.0, 2);
+        flight.energy_fe = 45_000;
+        flight.energy_capacity_fe = 300_000;
+        flight.fuel_ticks = 800;
+        flight.propeller_spin_deg = 90.0;
+        flight.vel = [0.3, 0.0, 0.4];
+
         let bytes = render::encode_sync(
             "ship-9",
-            [5, 100, -5],
+            [5, 295, -5],
             &pose,
-            90.0,
+            &flight,
+            true,
+            &stats,
             &blocks,
             [0; 3],
             [0; 3],
@@ -468,6 +599,27 @@ mod payload_tests {
             Some("east")
         );
         assert!((decoded.propeller_spin_deg - 90.0).abs() < 1e-2);
+        assert!((decoded.speed - 0.5).abs() < 1e-2);
+        assert_eq!(decoded.energy_fe, 45_000);
+        assert_eq!(decoded.energy_cap_fe, 300_000);
+        assert_eq!(decoded.fuel_ticks, 800);
+        assert!(decoded.hover_lock);
+        assert!(decoded.cabin_sealed);
+        assert!((decoded.vertical_twr - 1.5).abs() < 1e-2);
+    }
+
+    #[test]
+    fn docked_state_codec_roundtrip() {
+        let mut energy = std::collections::BTreeMap::new();
+        energy.insert([10, 80, -4], 215_000u64);
+        energy.insert([11, 80, -4], 42_500u64);
+        let mut fuel = std::collections::BTreeMap::new();
+        fuel.insert([9, 80, -4], 3200u64);
+        let bytes = world_store::encode_docked_state(&energy, &fuel);
+        let (de, df) = world_store::decode_docked_state(&bytes).unwrap();
+        assert_eq!(de, energy);
+        assert_eq!(df, fuel);
+        assert!(world_store::decode_docked_state(b"BAD!").is_none());
     }
 
     #[test]

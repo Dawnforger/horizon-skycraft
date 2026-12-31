@@ -52,11 +52,16 @@ pub struct HelmSnapshot {
     pub energy_cap_fe: u64,
     pub can_fly: bool,
     pub message: String,
+    pub vertical_twr: f64,
+    pub atmo_density: f64,
+    pub cabin_sealed: bool,
+    pub gyro_count: usize,
+    pub capacitor_count: usize,
 }
 
 impl HelmSnapshot {
     pub fn to_payload(&self) -> PayloadBytes {
-        let mut s = String::with_capacity(256);
+        let mut s = String::with_capacity(320);
         let push = |out: &mut String, v: &str| {
             out.push_str(&v.len().to_string());
             out.push(':');
@@ -79,6 +84,11 @@ impl HelmSnapshot {
         push(&mut s, &self.energy_cap_fe.to_string());
         push(&mut s, if self.can_fly { "1" } else { "0" });
         push(&mut s, &self.message);
+        push(&mut s, &format!("{:.3}", self.vertical_twr));
+        push(&mut s, &format!("{:.3}", self.atmo_density));
+        push(&mut s, if self.cabin_sealed { "1" } else { "0" });
+        push(&mut s, &self.gyro_count.to_string());
+        push(&mut s, &self.capacitor_count.to_string());
         PayloadBytes(s.into_bytes())
     }
 
@@ -94,6 +104,18 @@ impl HelmSnapshot {
             hp.next()?.parse().ok()?,
             hp.next()?.parse().ok()?,
         ];
+        let altitude: f64 = fields[10].parse().ok()?;
+        let vertical_twr = fields
+            .get(16)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.0);
+        let atmo_density = fields
+            .get(17)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_else(|| crate::sim::vessel::atmosphere_density(altitude));
+        let cabin_sealed = fields.get(18).is_some_and(|v| *v == "1");
+        let gyro_count = fields.get(19).and_then(|v| v.parse().ok()).unwrap_or(0);
+        let capacitor_count = fields.get(20).and_then(|v| v.parse().ok()).unwrap_or(0);
         Some(Self {
             ship_id: fields[0].to_owned(),
             helm_pos,
@@ -105,17 +127,22 @@ impl HelmSnapshot {
             lift_capacity: fields[7].parse().ok()?,
             forward_thrust: fields[8].parse().ok()?,
             speed: fields[9].parse().ok()?,
-            altitude: fields[10].parse().ok()?,
+            altitude,
             fuel_ticks: fields[11].parse().ok()?,
             energy_fe: fields[12].parse().ok()?,
             energy_cap_fe: fields[13].parse().ok()?,
             can_fly: fields[14] == "1",
             message: fields[15].to_owned(),
+            vertical_twr,
+            atmo_density,
+            cabin_sealed,
+            gyro_count,
+            capacitor_count,
         })
     }
 }
 
-/// Actions sent from the custom Helm Dashboard to the server.
+/// Actions sent from the custom Helm Dashboard or mid-flight raycast to the server.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HelmAction {
     Launch { helm_pos: [i32; 3] },
@@ -123,6 +150,7 @@ pub enum HelmAction {
     ToggleHover { ship_id: String },
     SnapDock { ship_id: String },
     Refresh { helm_pos: [i32; 3], ship_id: String },
+    InteractOnboard { ship_id: String, local_pos: [i32; 3] },
 }
 
 impl HelmAction {
@@ -134,6 +162,9 @@ impl HelmAction {
             Self::SnapDock { ship_id } => format!("D,{ship_id}"),
             Self::Refresh { helm_pos, ship_id } => {
                 format!("R,{},{},{},{}", helm_pos[0], helm_pos[1], helm_pos[2], ship_id)
+            }
+            Self::InteractOnboard { ship_id, local_pos } => {
+                format!("I,{ship_id},{},{},{}", local_pos[0], local_pos[1], local_pos[2])
             }
         };
         PayloadBytes(s.into_bytes())
@@ -152,6 +183,10 @@ impl HelmAction {
             "R" => Some(Self::Refresh {
                 helm_pos: [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?],
                 ship_id: p.next().unwrap_or("").to_owned(),
+            }),
+            "I" => Some(Self::InteractOnboard {
+                ship_id: p.next()?.to_owned(),
+                local_pos: [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?],
             }),
             _ => None,
         }

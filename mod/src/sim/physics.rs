@@ -1,13 +1,15 @@
 //! Deterministic 20 Hz airship flight physics, energy/fuel drain, and safe snap-dock math.
 
-use super::vessel::{BlockRole, VesselBlock, VesselStats};
+use super::vessel::{self, VesselBlock, VesselStats};
 use std::collections::BTreeMap;
 
 /// Simulation tick duration (20 ticks per second).
 #[allow(dead_code)] // Exported simulation constant covered by reusable toolkit API.
 pub const DT: f64 = 0.05;
-const MAX_HORIZ_SPEED: f64 = 0.65; // blocks/tick (~13 blocks/s)
-const MAX_VERT_SPEED: f64 = 0.35; // blocks/tick (~7 blocks/s)
+const BASE_MAX_HORIZ_SPEED: f64 = 0.65; // blocks/tick (~13 blocks/s in atmosphere)
+const SPACE_BONUS_HORIZ_SPEED: f64 = 0.50; // up to 1.15 b/t (~23 b/s in space)
+const BASE_MAX_VERT_SPEED: f64 = 0.35; // blocks/tick (~7 blocks/s in atmosphere)
+const SPACE_BONUS_VERT_SPEED: f64 = 0.25; // up to 0.60 b/t (~12 b/s in space)
 const MAX_YAW_RATE_DEG: f32 = 3.2; // deg/tick (~64 deg/s)
 
 /// Interpolatable pose of a flying vessel.
@@ -104,6 +106,7 @@ pub struct FlightState {
 }
 
 impl FlightState {
+    #[allow(dead_code)] // Used by tests/logic and Slice 1 callers.
     pub fn new(start_y: f64, thruster_count: usize) -> Self {
         Self {
             vel: [0.0; 3],
@@ -111,7 +114,25 @@ impl FlightState {
             target_altitude: start_y,
             fuel_ticks: 0,
             energy_fe: 0,
-            energy_capacity_fe: 50_000 * thruster_count.max(1) as u64,
+            energy_capacity_fe: vessel::THRUSTER_FE * thruster_count.max(1) as u64,
+            propeller_spin_deg: 0.0,
+        }
+    }
+
+    /// Initializes flight energy storage directly from vessel stats (thrusters + capacitors).
+    pub fn from_stats(start_y: f64, stats: &VesselStats) -> Self {
+        let cap = if stats.energy_capacity_fe > 0 {
+            stats.energy_capacity_fe
+        } else {
+            vessel::THRUSTER_FE
+        };
+        Self {
+            vel: [0.0; 3],
+            yaw_rate_deg: 0.0,
+            target_altitude: start_y,
+            fuel_ticks: 0,
+            energy_fe: 0,
+            energy_capacity_fe: cap,
             propeller_spin_deg: 0.0,
         }
     }
@@ -132,8 +153,12 @@ pub struct StepReport {
 
 /// Advances vessel pose and motion by one tick (20 Hz).
 ///
-/// `world_blocked` checks whether the candidate `[x, y, z]` ship origin intersects solid world
-/// terrain so ships stop cleanly against mountains or walls instead of tunneling through them.
+/// Models smooth Atmosphere -> Stratosphere -> Space flight:
+/// - Balloons and propellers lose efficiency with `atmosphere_density(y)`.
+/// - Aether thrusters deliver 100% thrust at all altitudes, including vacuum past `Y = 280`.
+/// - Downward-facing `aether_thruster` blocks provide rocket VTOL lift (launch with zero balloons).
+/// - `rcs_gyro` blocks preserve crisp yaw authority in space where aerodynamic rudders fail.
+/// - `world_blocked` stops ships cleanly against solid terrain instead of tunneling.
 pub fn step_flight<F>(
     pose: &mut VesselPose,
     state: &mut FlightState,
@@ -147,15 +172,17 @@ where
     pose.snapshot_prev();
     let input = input.clamped();
     let mass = stats.mass.max(1.0);
+    let rho = vessel::atmosphere_density(pose.pos[1]);
+    let gravity_scale = 1.0 - ((pose.pos[1] - vessel::THIN_ATMO_Y) / (vessel::KARMAN_Y - vessel::THIN_ATMO_Y)).clamp(0.0, 1.0);
 
-    // Determine available thrust and consume fuel/FE proportionately.
+    // Determine available horizontal thrust and consume fuel/FE proportionately.
     let mut active_thrust = 0.0;
     let mut fuel_consumed = 0u64;
     let mut energy_consumed_fe = 0u64;
 
     if input.throttle != 0 {
-        if stats.propeller_count > 0 {
-            let prop_thrust = f64::from(stats.propeller_count as u32) * BlockRole::Propeller.thrust();
+        if stats.propeller_count > 0 && rho > 0.0 {
+            let prop_thrust = stats.atmo_thrust * rho;
             // Propellers run on steam boiler fuel when available, or light manual cruise (40%) otherwise.
             if state.fuel_ticks > 0 {
                 let burn = stats.propeller_count as u64;
@@ -167,17 +194,15 @@ where
                 active_thrust += prop_thrust * 0.40;
             }
         }
-        if stats.thruster_count > 0 {
-            let fe_cost = stats.thruster_count as u64 * 40;
+        if stats.thruster_count > 0 && stats.vacuum_thrust > 0.0 {
+            let fe_cost = (stats.thruster_count as u64 * 25).max(1);
             if state.energy_fe >= fe_cost {
                 state.energy_fe -= fe_cost;
                 energy_consumed_fe += fe_cost;
-                active_thrust += f64::from(stats.thruster_count as u32) * BlockRole::Thruster.thrust();
+                active_thrust += stats.vacuum_thrust;
             }
         }
     }
-
-    let powered_propulsion = active_thrust > 0.0;
 
     // Heading vector (Minecraft convention: yaw 0 faces +Z, yaw 90 faces -X).
     let yaw_rad = f64::from(pose.yaw_deg).to_radians();
@@ -188,14 +213,17 @@ where
     state.vel[0] += fwd_x * accel_mag;
     state.vel[2] += fwd_z * accel_mag;
 
-    // Quadratic-assisted aerodynamic drag so ships glide smoothly and stop cleanly.
-    let drag_xz = 0.90;
+    // Atmosphere has crisp drag; space glides smoothly with higher top speed.
+    let drag_xz = 0.90 + (1.0 - rho) * 0.085;
+    let max_h_speed = BASE_MAX_HORIZ_SPEED + (1.0 - rho) * SPACE_BONUS_HORIZ_SPEED;
+    let max_v_speed = BASE_MAX_VERT_SPEED + (1.0 - rho) * SPACE_BONUS_VERT_SPEED;
+
     state.vel[0] *= drag_xz;
     state.vel[2] *= drag_xz;
 
     let hspeed = state.horizontal_speed();
-    if hspeed > MAX_HORIZ_SPEED {
-        let s = MAX_HORIZ_SPEED / hspeed;
+    if hspeed > max_h_speed {
+        let s = max_h_speed / hspeed;
         state.vel[0] *= s;
         state.vel[2] *= s;
     } else if hspeed < 0.001 && input.throttle == 0 {
@@ -203,32 +231,98 @@ where
         state.vel[2] = 0.0;
     }
 
-    // Buoyancy / ballast vertical control.
-    let buoyancy_ratio = (stats.lift_capacity / mass).clamp(0.0, 2.0);
-    if input.climb != 0 {
-        let climb_authority = (0.025 + stats.ballast_count as f64 * 0.008).min(0.08);
-        state.vel[1] += f64::from(input.climb) * climb_authority;
+    // Buoyancy (scales with atmosphere) + Rocket VTOL lift (works in vacuum).
+    let effective_buoyancy = stats.lift_capacity * rho;
+    let weight = mass * gravity_scale;
+    let buoyancy_ratio = if weight > 1e-6 {
+        (effective_buoyancy / weight).clamp(0.0, 2.0)
+    } else {
+        1.0
+    };
+
+    let need_rocket_lift = stats.vertical_thrust > 0.0
+        && (input.climb > 0
+            || (gravity_scale > 0.05 && (effective_buoyancy < weight || input.hover_lock)));
+    let mut rocket_lift = 0.0;
+    if need_rocket_lift {
+        let v_cost = (stats.vertical_thruster_count as u64 * 12).max(1);
+        if state.energy_fe >= v_cost {
+            state.energy_fe -= v_cost;
+            energy_consumed_fe += v_cost;
+            rocket_lift = stats.vertical_thrust;
+        }
+    }
+
+    let powered_propulsion = active_thrust > 0.0 || rocket_lift > 0.0;
+    let total_lift = effective_buoyancy + rocket_lift;
+
+    if input.climb > 0 {
+        if total_lift >= weight * 0.95 && (buoyancy_ratio >= 0.95 || rocket_lift > 0.0) {
+            let balloon_climb = if buoyancy_ratio >= 0.95 {
+                (0.025 + stats.ballast_count as f64 * 0.008).min(0.08) * rho.max(0.25)
+            } else {
+                0.0
+            };
+            let rocket_climb = if rocket_lift > 0.0 {
+                ((rocket_lift / mass) * 0.045).clamp(0.025, 0.14)
+            } else {
+                0.0
+            };
+            let rcs_climb = if gravity_scale < 0.05 && stats.gyro_count > 0 {
+                0.03
+            } else {
+                0.0
+            };
+            state.vel[1] += balloon_climb.max(rocket_climb).max(rcs_climb);
+            state.target_altitude = pose.pos[1] + state.vel[1];
+        } else if gravity_scale < 0.05 && (stats.vertical_thrust > 0.0 || stats.gyro_count > 0) {
+            state.vel[1] += 0.03;
+            state.target_altitude = pose.pos[1] + state.vel[1];
+        } else {
+            // Pure balloon ship reached its atmospheric ceiling — gently arrest climb.
+            state.vel[1] *= 0.72;
+        }
+    } else if input.climb < 0 {
+        let descend = (0.028 + stats.ballast_count as f64 * 0.008).min(0.09);
+        state.vel[1] -= descend;
         state.target_altitude = pose.pos[1] + state.vel[1];
-    } else if input.hover_lock && buoyancy_ratio >= 1.0 {
-        // Gentle critically-damped altitude hold.
-        let err = state.target_altitude - pose.pos[1];
-        let corr = (err * 0.08).clamp(-0.04, 0.04);
-        state.vel[1] = (state.vel[1] + corr) * 0.78;
-    } else if buoyancy_ratio < 1.0 {
-        // Overweight ship sinks slowly instead of teleporting or crashing instantly.
-        let sink = (1.0 - buoyancy_ratio) * 0.035;
+    } else if input.hover_lock && (gravity_scale <= 0.05 || total_lift + 1e-6 >= weight) {
+        if gravity_scale <= 0.05 {
+            state.vel[1] *= 0.80;
+            state.target_altitude = pose.pos[1];
+        } else {
+            let err = state.target_altitude - pose.pos[1];
+            let corr = (err * 0.08).clamp(-0.04, 0.04);
+            state.vel[1] = (state.vel[1] + corr) * 0.78;
+        }
+    } else if gravity_scale > 0.05 && total_lift < weight {
+        // Overweight or out-of-FE craft sinks gently instead of crashing instantly.
+        let sink = (1.0 - total_lift / weight) * 0.035;
         state.vel[1] -= sink;
+    } else if gravity_scale <= 0.05 {
+        state.vel[1] *= 0.94;
     } else {
         state.vel[1] *= 0.85;
     }
-    state.vel[1] = state.vel[1].clamp(-MAX_VERT_SPEED, MAX_VERT_SPEED);
+
+    state.vel[1] = state.vel[1].clamp(-max_v_speed, max_v_speed);
     if state.vel[1].abs() < 0.0008 && input.climb == 0 {
         state.vel[1] = 0.0;
     }
 
-    // Yaw control with smooth angular damping.
-    let yaw_accel = (stats.yaw_torque / mass) as f32 * 0.14;
-    state.yaw_rate_deg = (state.yaw_rate_deg + f32::from(input.yaw) * yaw_accel) * 0.82;
+    // Yaw control: aerodynamic rudder fades with rho; RCS gyros & thrusters work in vacuum.
+    let atmo_yaw = (stats.yaw_torque - stats.vacuum_yaw_torque).max(0.0) * rho;
+    let floor_yaw = if rho > 0.1 {
+        8.0 * rho
+    } else if stats.gyro_count > 0 || stats.thruster_count > 0 {
+        6.0
+    } else {
+        1.5
+    };
+    let effective_yaw_torque = (atmo_yaw + stats.vacuum_yaw_torque).max(floor_yaw);
+    let yaw_accel = (effective_yaw_torque / mass) as f32 * 0.14;
+    let yaw_damp = 0.82 + (1.0 - rho as f32) * 0.04;
+    state.yaw_rate_deg = (state.yaw_rate_deg + f32::from(input.yaw) * yaw_accel) * yaw_damp;
     state.yaw_rate_deg = state.yaw_rate_deg.clamp(-MAX_YAW_RATE_DEG, MAX_YAW_RATE_DEG);
     if state.yaw_rate_deg.abs() < 0.01 && input.yaw == 0 {
         state.yaw_rate_deg = 0.0;

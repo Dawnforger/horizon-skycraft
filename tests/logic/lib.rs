@@ -711,4 +711,359 @@ mod tests {
         assert_eq!(physics::rotate_facing_prop("south", 3), "east");
         assert_eq!(physics::rotate_local_xz([2, 3, 1], 4), [2, 3, 1]);
     }
+
+    // --- Slice 2: Working Spaceship Formula tests ---
+
+    fn vblk(local: [i32; 3], id: &str, facing: Option<&str>) -> VesselBlock {
+        let mut properties = BTreeMap::new();
+        if let Some(f) = facing {
+            properties.insert("facing".to_owned(), f.to_owned());
+        }
+        VesselBlock {
+            local,
+            block_id: id.to_owned(),
+            properties,
+            be_nbt: None,
+            shape_boxes: vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]],
+        }
+    }
+
+    /// Compact rocket/spaceship with ZERO balloons: downward thrusters + forward thruster + capacitor + gyro.
+    fn rocket_ship_blocks() -> Vec<VesselBlock> {
+        vec![
+            vblk([0, 0, 0], vessel::ID_HELM, Some("north")),
+            vblk([0, -1, 0], "minecraft:oak_planks", None),
+            vblk([0, -1, -1], vessel::ID_THRUSTER, Some("down")),
+            vblk([0, -1, 1], vessel::ID_THRUSTER, Some("down")),
+            vblk([-1, 0, 0], vessel::ID_CAPACITOR, None),
+            vblk([1, 0, 0], vessel::ID_GYRO, None),
+            vblk([0, 0, -1], vessel::ID_THRUSTER, Some("south")),
+        ]
+    }
+
+    /// Builds a hollow 3x3x3 enclosed cabin around the helm at `[0, 0, 0]` (interior air at `[0, 1, 0]`).
+    fn enclosed_cabin_blocks(omit_roof: bool) -> Vec<VesselBlock> {
+        let mut blocks = Vec::new();
+        for x in -1..=1 {
+            for y in 0..=2 {
+                for z in -1..=1 {
+                    let is_interior = x == 0 && y == 1 && z == 0;
+                    if is_interior {
+                        continue;
+                    }
+                    if omit_roof && x == 0 && y == 2 && z == 0 {
+                        continue;
+                    }
+                    let id = if x == 0 && y == 0 && z == 0 {
+                        vessel::ID_HELM
+                    } else if y == 1 && x == 1 && z == 0 {
+                        "minecraft:glass"
+                    } else {
+                        "minecraft:oak_planks"
+                    };
+                    blocks.push(vblk([x, y, z], id, None));
+                }
+            }
+        }
+        blocks
+    }
+
+    #[test]
+    fn atmosphere_density_curve_and_regimes() {
+        assert_eq!(vessel::atmosphere_density(64.0), 1.0);
+        assert_eq!(vessel::atmosphere_density(vessel::ATMO_FULL_Y), 1.0);
+        let mid = vessel::atmosphere_density(220.0);
+        assert!((mid - 0.5).abs() < 1e-6, "expected 0.5 at Y=220, got {mid}");
+        assert_eq!(vessel::atmosphere_density(vessel::KARMAN_Y), 0.0);
+        assert_eq!(vessel::atmosphere_density(360.0), 0.0);
+
+        assert_eq!(vessel::flight_regime(80.0), vessel::FlightRegime::Atmosphere);
+        assert_eq!(vessel::flight_regime(220.0), vessel::FlightRegime::Stratosphere);
+        assert_eq!(vessel::flight_regime(300.0), vessel::FlightRegime::Space);
+    }
+
+    #[test]
+    fn zero_balloon_spaceship_passes_twr_and_reaches_space() {
+        let blocks = rocket_ship_blocks();
+        let stats = vessel::compute_stats(&blocks);
+        assert_eq!(stats.balloon_count, 0);
+        assert_eq!(stats.vertical_thruster_count, 2);
+        assert_eq!(stats.capacitor_count, 1);
+        assert_eq!(stats.gyro_count, 1);
+        assert!(stats.vertical_twr > 1.0, "expected TWR > 1, got {}", stats.vertical_twr);
+        assert!(stats.can_fly());
+        assert!(stats.is_space_capable());
+        assert_eq!(stats.balloons_needed(), 0);
+        assert!(stats.readiness_summary().contains("Spaceship Ready"));
+        assert_eq!(
+            stats.energy_capacity_fe,
+            3 * vessel::THRUSTER_FE + vessel::CAPACITOR_FE
+        );
+
+        let mut pose = VesselPose::at_block([0, 80, 0], 0.0);
+        let mut flight = FlightState::from_stats(80.0, &stats);
+        flight.energy_fe = flight.energy_capacity_fe;
+        let climb_input = PilotInput {
+            throttle: 0,
+            yaw: 0,
+            climb: 1,
+            hover_lock: true,
+        };
+        let start_fe = flight.energy_fe;
+        for _ in 0..600 {
+            physics::step_flight(&mut pose, &mut flight, &stats, climb_input, |_, _| false);
+        }
+        assert!(pose.pos[1] > 290.0, "spaceship should climb past Karman line, got Y={}", pose.pos[1]);
+        assert_eq!(vessel::flight_regime(pose.pos[1]), vessel::FlightRegime::Space);
+        assert!(flight.energy_fe < start_fe, "rocket ascent must consume FE");
+    }
+
+    #[test]
+    fn pure_balloon_airship_plateaus_below_space() {
+        let blocks = mini_ship_blocks();
+        let stats = vessel::compute_stats(&blocks);
+        assert!(stats.lift_capacity >= stats.mass);
+        assert_eq!(stats.vertical_thruster_count, 0);
+        assert!(!stats.is_space_capable());
+
+        let mut pose = VesselPose::at_block([0, 80, 0], 0.0);
+        let mut flight = FlightState::from_stats(80.0, &stats);
+        flight.fuel_ticks = 5000;
+        let climb_input = PilotInput {
+            throttle: 0,
+            yaw: 0,
+            climb: 1,
+            hover_lock: true,
+        };
+        for _ in 0..1000 {
+            physics::step_flight(&mut pose, &mut flight, &stats, climb_input, |_, _| false);
+        }
+        assert!(pose.pos[1] > 140.0, "balloon ship should climb through atmosphere, got Y={}", pose.pos[1]);
+        assert!(pose.pos[1] < vessel::KARMAN_Y, "balloon ship must not reach space, got Y={}", pose.pos[1]);
+    }
+
+    #[test]
+    fn propellers_produce_zero_thrust_in_space() {
+        let blocks = vec![
+            vblk([0, 0, 0], vessel::ID_HELM, Some("north")),
+            vblk([0, 0, -1], vessel::ID_PROPELLER, Some("south")),
+        ];
+        let stats = vessel::compute_stats(&blocks);
+        let mut pose = VesselPose::at_block([0, 300, 0], 0.0);
+        let mut flight = FlightState::from_stats(300.0, &stats);
+        flight.fuel_ticks = 1000;
+        let input = PilotInput {
+            throttle: 1,
+            yaw: 0,
+            climb: 0,
+            hover_lock: true,
+        };
+        let rep = physics::step_flight(&mut pose, &mut flight, &stats, input, |_, _| false);
+        assert_eq!(rep.fuel_consumed, 0);
+        assert_eq!(flight.vel[2], 0.0);
+        assert_eq!(pose.pos[2], 0.0);
+    }
+
+    #[test]
+    fn thruster_and_gyro_work_at_full_authority_in_space() {
+        let blocks = rocket_ship_blocks();
+        let stats = vessel::compute_stats(&blocks);
+        let mut pose = VesselPose::at_block([0, 300, 0], 0.0);
+        let mut flight = FlightState::from_stats(300.0, &stats);
+        flight.energy_fe = 100_000;
+        let input = PilotInput {
+            throttle: 1,
+            yaw: 1,
+            climb: 0,
+            hover_lock: true,
+        };
+        for _ in 0..30 {
+            physics::step_flight(&mut pose, &mut flight, &stats, input, |_, _| false);
+        }
+        assert!(flight.horizontal_speed() > 0.15, "thruster should accelerate in space");
+        assert!(pose.yaw_deg > 10.0, "RCS gyro should turn spaceship in vacuum, got {}", pose.yaw_deg);
+    }
+
+    #[test]
+    fn space_has_lower_drag_and_higher_glide_than_atmosphere() {
+        let blocks = rocket_ship_blocks();
+        let stats = vessel::compute_stats(&blocks);
+        let coast = PilotInput {
+            throttle: 0,
+            yaw: 0,
+            climb: 0,
+            hover_lock: true,
+        };
+
+        let mut p_air = VesselPose::at_block([0, 80, 0], 0.0);
+        let mut f_air = FlightState::from_stats(80.0, &stats);
+        f_air.energy_fe = 100_000;
+        f_air.vel = [0.0, 0.0, 0.6];
+
+        let mut p_space = VesselPose::at_block([0, 310, 0], 0.0);
+        let mut f_space = FlightState::from_stats(310.0, &stats);
+        f_space.energy_fe = 100_000;
+        f_space.vel = [0.0, 0.0, 0.6];
+
+        for _ in 0..20 {
+            physics::step_flight(&mut p_air, &mut f_air, &stats, coast, |_, _| false);
+            physics::step_flight(&mut p_space, &mut f_space, &stats, coast, |_, _| false);
+        }
+        assert!(
+            f_space.vel[2] > f_air.vel[2] * 3.0,
+            "space should glide much farther than atmosphere (air={}, space={})",
+            f_air.vel[2],
+            f_space.vel[2]
+        );
+    }
+
+    #[test]
+    fn pressurized_cabin_flood_fill_detects_sealed_and_breached_hulls() {
+        let sealed = enclosed_cabin_blocks(false);
+        let s_stats = vessel::compute_stats(&sealed);
+        assert!(s_stats.cabin_sealed, "fully enclosed cabin with glass window must be SEALED");
+
+        let breached = enclosed_cabin_blocks(true);
+        let b_stats = vessel::compute_stats(&breached);
+        assert!(!b_stats.cabin_sealed, "cabin missing one roof block must be OPEN");
+
+        let open_deck = rocket_ship_blocks();
+        let o_stats = vessel::compute_stats(&open_deck);
+        assert!(!o_stats.cabin_sealed, "open deck rocket must be OPEN");
+    }
+
+    #[test]
+    fn vessel_record_preserves_be_nbt_and_spaceship_stats_roundtrip() {
+        let mut blocks = rocket_ship_blocks();
+        let mut chest = vblk([0, 1, 0], "minecraft:chest", Some("north"));
+        chest.be_nbt = Some(b"{Items:[{Slot:0b,id:\"minecraft:diamond\",count:4}]}".to_vec());
+        blocks.push(chest);
+
+        let rec = VesselRecord::new(
+            "star-01".to_owned(),
+            "Dawnforger's Starship".to_owned(),
+            "u".to_owned(),
+            "Dawnforger".to_owned(),
+            "minecraft:overworld".to_owned(),
+            [0, 300, 0],
+            VesselPose::at_block([0, 300, 0], 90.0),
+            FlightState::new(300.0, 3),
+            true,
+            blocks,
+        );
+        let encoded = rec.encode().unwrap();
+        let decoded = VesselRecord::decode(&encoded).unwrap();
+        assert_eq!(decoded.stats.capacitor_count, 1);
+        assert_eq!(decoded.stats.gyro_count, 1);
+        assert_eq!(decoded.stats.vertical_thruster_count, 2);
+        let chest_dec = decoded
+            .blocks
+            .iter()
+            .find(|b| b.block_id == "minecraft:chest")
+            .unwrap();
+        assert_eq!(
+            chest_dec.be_nbt.as_deref(),
+            Some(&b"{Items:[{Slot:0b,id:\"minecraft:diamond\",count:4}]}"[..])
+        );
+    }
+
+    #[test]
+    fn mid_flight_raycast_hits_rotated_helm_and_capacitor() {
+        let blocks = rocket_ship_blocks();
+        let pose = VesselPose::at_block([20, 290, -10], 90.0);
+
+        // Aim straight down onto the helm center (unobstructed from above).
+        let helm_world = obb::local_to_world([0.5, 0.5, 0.5], pose.pos, pose.yaw_deg);
+        let eye = [helm_world[0], helm_world[1] + 2.5, helm_world[2]];
+        let hit = obb::raycast_vessel(eye, [0.0, -1.0, 0.0], 6.0, &pose, &blocks).unwrap();
+        assert_eq!(hit.block_id, vessel::ID_HELM);
+        assert_eq!(hit.local_pos, [0, 0, 0]);
+
+        // Aim straight down onto the capacitor block `[-1, 0, 0]`.
+        let cap_world = obb::local_to_world([-0.5, 0.5, 0.5], pose.pos, pose.yaw_deg);
+        let eye_cap = [cap_world[0], cap_world[1] + 2.5, cap_world[2]];
+        let hit_cap = obb::raycast_vessel(eye_cap, [0.0, -1.0, 0.0], 6.0, &pose, &blocks).unwrap();
+        assert_eq!(hit_cap.block_id, vessel::ID_CAPACITOR);
+        assert_eq!(hit_cap.local_pos, [-1, 0, 0]);
+    }
+
+    #[test]
+    fn rocket_without_fe_sinks_gently_in_atmosphere() {
+        let blocks = rocket_ship_blocks();
+        let stats = vessel::compute_stats(&blocks);
+        let mut pose = VesselPose::at_block([0, 100, 0], 0.0);
+        let mut flight = FlightState::from_stats(100.0, &stats);
+        flight.energy_fe = 0; // Empty battery!
+        let hover = PilotInput {
+            throttle: 0,
+            yaw: 0,
+            climb: 0,
+            hover_lock: true,
+        };
+        for _ in 0..40 {
+            physics::step_flight(&mut pose, &mut flight, &stats, hover, |_, _| false);
+        }
+        assert!(pose.pos[1] < 100.0, "dry rocket should sink in atmosphere");
+        assert!(pose.pos[1] > 85.0, "sink should be gentle and survivable, got Y={}", pose.pos[1]);
+    }
+
+    #[test]
+    fn capacitor_energy_cap_adds_to_thruster_buffer() {
+        let blocks = vec![
+            vblk([0, 0, 0], vessel::ID_HELM, Some("north")),
+            vblk([1, 0, 0], vessel::ID_THRUSTER, Some("down")),
+            vblk([2, 0, 0], vessel::ID_CAPACITOR, None),
+            vblk([3, 0, 0], vessel::ID_CAPACITOR, None),
+        ];
+        let stats = vessel::compute_stats(&blocks);
+        let flight = FlightState::from_stats(80.0, &stats);
+        assert_eq!(
+            flight.energy_capacity_fe,
+            vessel::THRUSTER_FE + 2 * vessel::CAPACITOR_FE
+        );
+    }
+
+    #[test]
+    fn non_downward_thruster_does_not_provide_vtol_lift() {
+        let blocks = vec![
+            vblk([0, 0, 0], vessel::ID_HELM, Some("north")),
+            vblk([0, 0, -1], vessel::ID_THRUSTER, Some("north")),
+            vblk([0, 0, 1], vessel::ID_THRUSTER, Some("up")),
+        ];
+        let stats = vessel::compute_stats(&blocks);
+        assert_eq!(stats.vertical_thruster_count, 0);
+        assert_eq!(stats.vertical_thrust, 0.0);
+        assert!(!stats.is_space_capable());
+        assert!(!stats.can_fly());
+    }
+
+    #[test]
+    fn buried_helm_is_not_reported_sealed() {
+        let mut blocks = vec![vblk([0, 0, 0], vessel::ID_HELM, None)];
+        for d in [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] {
+            blocks.push(vblk(d, "minecraft:oak_planks", None));
+        }
+        let stats = vessel::compute_stats(&blocks);
+        assert!(!stats.cabin_sealed, "helm sealed inside solid blocks has no cabin air");
+    }
+
+    #[test]
+    fn space_hover_lock_damps_vertical_velocity_to_zero() {
+        let blocks = rocket_ship_blocks();
+        let stats = vessel::compute_stats(&blocks);
+        let mut pose = VesselPose::at_block([0, 310, 0], 0.0);
+        let mut flight = FlightState::from_stats(310.0, &stats);
+        flight.energy_fe = 100_000;
+        flight.vel = [0.0, 0.4, 0.0];
+        let hold = PilotInput {
+            throttle: 0,
+            yaw: 0,
+            climb: 0,
+            hover_lock: true,
+        };
+        for _ in 0..40 {
+            physics::step_flight(&mut pose, &mut flight, &stats, hold, |_, _| false);
+        }
+        assert!(flight.vel[1].abs() < 0.01, "expected vertical damping in space, got {}", flight.vel[1]);
+    }
 }
