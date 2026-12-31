@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "skycraft:ship_helm",
+    "skycraft:ship_propeller",
+    "skycraft:mooring_post"
+  ]
+}

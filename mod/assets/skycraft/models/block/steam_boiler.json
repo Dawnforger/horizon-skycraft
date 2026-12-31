@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "top": "skycraft:block/steam_boiler_side",
+    "front": "skycraft:block/steam_boiler_front",
+    "side": "skycraft:block/steam_boiler_side"
+  }
+}

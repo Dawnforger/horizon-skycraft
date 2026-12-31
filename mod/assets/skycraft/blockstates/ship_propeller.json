@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=up": {
+      "model": "skycraft:block/ship_propeller"
+    },
+    "facing=down": {
+      "model": "skycraft:block/ship_propeller",
+      "x": 180
+    },
+    "facing=north": {
+      "model": "skycraft:block/ship_propeller",
+      "x": 90
+    },
+    "facing=south": {
+      "model": "skycraft:block/ship_propeller",
+      "x": 90,
+      "y": 180
+    },
+    "facing=east": {
+      "model": "skycraft:block/ship_propeller",
+      "x": 90,
+      "y": 90
+    },
+    "facing=west": {
+      "model": "skycraft:block/ship_propeller",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

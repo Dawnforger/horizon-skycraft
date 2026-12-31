@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "skycraft:block/ship_anchor"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "skycraft:block/ship_helm",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "skycraft:block/ship_helm",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "skycraft:block/ship_helm",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "skycraft:block/ship_helm",
+      "y": 270
+    }
+  }
+}

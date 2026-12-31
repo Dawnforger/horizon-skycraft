@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:air",
+  "item": false,
+  "properties": {
+    "hardness": -1.0,
+    "explosion_resistance": 3600000.0,
+    "occludes": false,
+    "replaceable": false
+  }
+}

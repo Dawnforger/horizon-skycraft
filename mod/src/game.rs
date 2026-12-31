@@ -1,0 +1,251 @@
+//! Thin Horizon SDK helpers shared by Skycraft glue modules.
+
+use crate::sim::physics::PilotInput;
+use mod_api::{PayloadBytes, PayloadId};
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+pub const MOD_ID: &str = "horizon_skycraft";
+pub const NS: &str = "skycraft";
+
+/// Recovers cleanly from a poisoned mutex rather than panicking the game thread.
+pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn helm_sync_channel() -> PayloadId {
+    PayloadId(format!("{NS}:helm_sync"))
+}
+
+pub fn helm_action_channel() -> PayloadId {
+    PayloadId(format!("{NS}:helm_action"))
+}
+
+pub fn pilot_input_channel() -> PayloadId {
+    PayloadId(format!("{NS}:pilot_input"))
+}
+
+pub fn client_motion_channel() -> PayloadId {
+    PayloadId(format!("{NS}:client_motion"))
+}
+
+pub fn ship_sync_channel() -> PayloadId {
+    PayloadId(format!("{NS}:ship_sync"))
+}
+
+/// Snapshot sent from server to client when opening/refreshing the Helm Dashboard.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HelmSnapshot {
+    pub ship_id: String,
+    pub helm_pos: [i32; 3],
+    pub flying: bool,
+    pub piloting: bool,
+    pub hover_lock: bool,
+    pub block_count: usize,
+    pub mass: f64,
+    pub lift_capacity: f64,
+    pub forward_thrust: f64,
+    pub speed: f64,
+    pub altitude: f64,
+    pub fuel_ticks: u64,
+    pub energy_fe: u64,
+    pub energy_cap_fe: u64,
+    pub can_fly: bool,
+    pub message: String,
+}
+
+impl HelmSnapshot {
+    pub fn to_payload(&self) -> PayloadBytes {
+        let mut s = String::with_capacity(256);
+        let push = |out: &mut String, v: &str| {
+            out.push_str(&v.len().to_string());
+            out.push(':');
+            out.push_str(v);
+            out.push(';');
+        };
+        push(&mut s, &self.ship_id);
+        push(&mut s, &format!("{},{},{}", self.helm_pos[0], self.helm_pos[1], self.helm_pos[2]));
+        push(&mut s, if self.flying { "1" } else { "0" });
+        push(&mut s, if self.piloting { "1" } else { "0" });
+        push(&mut s, if self.hover_lock { "1" } else { "0" });
+        push(&mut s, &self.block_count.to_string());
+        push(&mut s, &format!("{:.2}", self.mass));
+        push(&mut s, &format!("{:.2}", self.lift_capacity));
+        push(&mut s, &format!("{:.2}", self.forward_thrust));
+        push(&mut s, &format!("{:.3}", self.speed));
+        push(&mut s, &format!("{:.2}", self.altitude));
+        push(&mut s, &self.fuel_ticks.to_string());
+        push(&mut s, &self.energy_fe.to_string());
+        push(&mut s, &self.energy_cap_fe.to_string());
+        push(&mut s, if self.can_fly { "1" } else { "0" });
+        push(&mut s, &self.message);
+        PayloadBytes(s.into_bytes())
+    }
+
+    pub fn from_payload(bytes: &[u8]) -> Option<Self> {
+        let s = std::str::from_utf8(bytes).ok()?;
+        let fields = decode_len_fields(s)?;
+        if fields.len() < 16 {
+            return None;
+        }
+        let mut hp = fields[1].split(',');
+        let helm_pos = [
+            hp.next()?.parse().ok()?,
+            hp.next()?.parse().ok()?,
+            hp.next()?.parse().ok()?,
+        ];
+        Some(Self {
+            ship_id: fields[0].to_owned(),
+            helm_pos,
+            flying: fields[2] == "1",
+            piloting: fields[3] == "1",
+            hover_lock: fields[4] == "1",
+            block_count: fields[5].parse().ok()?,
+            mass: fields[6].parse().ok()?,
+            lift_capacity: fields[7].parse().ok()?,
+            forward_thrust: fields[8].parse().ok()?,
+            speed: fields[9].parse().ok()?,
+            altitude: fields[10].parse().ok()?,
+            fuel_ticks: fields[11].parse().ok()?,
+            energy_fe: fields[12].parse().ok()?,
+            energy_cap_fe: fields[13].parse().ok()?,
+            can_fly: fields[14] == "1",
+            message: fields[15].to_owned(),
+        })
+    }
+}
+
+/// Actions sent from the custom Helm Dashboard to the server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HelmAction {
+    Launch { helm_pos: [i32; 3] },
+    TogglePilot { ship_id: String },
+    ToggleHover { ship_id: String },
+    SnapDock { ship_id: String },
+    Refresh { helm_pos: [i32; 3], ship_id: String },
+}
+
+impl HelmAction {
+    pub fn to_payload(&self) -> PayloadBytes {
+        let s = match self {
+            Self::Launch { helm_pos } => format!("L,{},{},{}", helm_pos[0], helm_pos[1], helm_pos[2]),
+            Self::TogglePilot { ship_id } => format!("P,{ship_id}"),
+            Self::ToggleHover { ship_id } => format!("H,{ship_id}"),
+            Self::SnapDock { ship_id } => format!("D,{ship_id}"),
+            Self::Refresh { helm_pos, ship_id } => {
+                format!("R,{},{},{},{}", helm_pos[0], helm_pos[1], helm_pos[2], ship_id)
+            }
+        };
+        PayloadBytes(s.into_bytes())
+    }
+
+    pub fn from_payload(bytes: &[u8]) -> Option<Self> {
+        let s = std::str::from_utf8(bytes).ok()?;
+        let mut p = s.splitn(5, ',');
+        match p.next()? {
+            "L" => Some(Self::Launch {
+                helm_pos: [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?],
+            }),
+            "P" => Some(Self::TogglePilot { ship_id: p.next()?.to_owned() }),
+            "H" => Some(Self::ToggleHover { ship_id: p.next()?.to_owned() }),
+            "D" => Some(Self::SnapDock { ship_id: p.next()?.to_owned() }),
+            "R" => Some(Self::Refresh {
+                helm_pos: [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?],
+                ship_id: p.next().unwrap_or("").to_owned(),
+            }),
+            _ => None,
+        }
+    }
+}
+
+pub fn encode_pilot_input(ship_id: &str, input: PilotInput) -> PayloadBytes {
+    PayloadBytes(
+        format!(
+            "{},{},{},{},{}",
+            ship_id,
+            input.throttle,
+            input.yaw,
+            input.climb,
+            u8::from(input.hover_lock)
+        )
+        .into_bytes(),
+    )
+}
+
+pub fn decode_pilot_input(bytes: &[u8]) -> Option<(String, PilotInput)> {
+    let s = std::str::from_utf8(bytes).ok()?;
+    let mut p = s.split(',');
+    let ship_id = p.next()?.to_owned();
+    let throttle: i8 = p.next()?.parse().ok()?;
+    let yaw: i8 = p.next()?.parse().ok()?;
+    let climb: i8 = p.next()?.parse().ok()?;
+    let hover_lock = p.next()? == "1";
+    Some((
+        ship_id,
+        PilotInput {
+            throttle,
+            yaw,
+            climb,
+            hover_lock,
+        }
+        .clamped(),
+    ))
+}
+
+/// Compact client→server ship-deck grounding notification (prevents server fall-kicks).
+pub fn encode_client_motion(on_ship: bool, pos: [f64; 3]) -> PayloadBytes {
+    PayloadBytes(
+        format!(
+            "{},{:.4},{:.4},{:.4}",
+            u8::from(on_ship),
+            pos[0],
+            pos[1],
+            pos[2]
+        )
+        .into_bytes(),
+    )
+}
+
+pub fn decode_client_motion(bytes: &[u8]) -> Option<(bool, [f64; 3])> {
+    let s = std::str::from_utf8(bytes).ok()?;
+    let mut p = s.split(',');
+    let on_ship = p.next()? == "1";
+    let pos = [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?];
+    Some((on_ship, pos))
+}
+
+/// Compact block-property parser for Horizon state strings like `skycraft:ship_helm[facing=north]`.
+pub fn parse_state_string(raw: &str) -> (String, BTreeMap<String, String>) {
+    let mut props = BTreeMap::new();
+    if let Some((base, rest)) = raw.split_once('[') {
+        let inner = rest.trim_end_matches(']');
+        for pair in inner.split(',') {
+            if let Some((k, v)) = pair.split_once('=')
+                && !k.is_empty()
+            {
+                props.insert(k.to_owned(), v.to_owned());
+            }
+        }
+        (base.to_owned(), props)
+    } else {
+        (raw.to_owned(), props)
+    }
+}
+
+fn decode_len_fields(mut s: &str) -> Option<Vec<&str>> {
+    let mut out = Vec::new();
+    while !s.is_empty() {
+        let colon = s.find(':')?;
+        let len: usize = s[..colon].parse().ok()?;
+        let rest = &s[colon + 1..];
+        if rest.len() < len + 1 {
+            return None;
+        }
+        out.push(&rest[..len]);
+        if !rest[len..].starts_with(';') {
+            return None;
+        }
+        s = &rest[len + 1..];
+    }
+    Some(out)
+}

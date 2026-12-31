@@ -1,0 +1,632 @@
+#!/usr/bin/env python3
+"""Generate 100% original cohesive art & MC 26.4.1 data for Horizon Skycraft.
+
+Palette: warm brass, dark oak timber, stitched cream canvas, riveted iron, glowing cyan aether.
+Zero Mojang assets, zero external jar dependencies.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import struct
+import zlib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+MOD_DIR = ROOT / "mod"
+ASSETS = MOD_DIR / "assets" / "skycraft"
+MC_ATLAS = MOD_DIR / "assets" / "minecraft" / "atlases"
+DATA = MOD_DIR / "data" / "skycraft"
+MC_TAGS = MOD_DIR / "data" / "minecraft" / "tags" / "block"
+
+
+def write_png(path: pathlib.Path, size: int, pixels: list[tuple[int, int, int, int]]) -> None:
+    """Write an RGBA PNG using only stdlib zlib/struct."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = bytearray()
+    for y in range(size):
+        raw.append(0)
+        for x in range(size):
+            r, g, b, a = pixels[y * size + x]
+            raw.extend((r, g, b, a))
+
+    def chunk(ctype: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(ctype + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + ctype + data + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b"")
+    path.write_bytes(png)
+
+
+def write_json(path: pathlib.Path, obj: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, indent=2) + "\n", encoding="utf-8")
+
+
+# Cohesive Skycraft palette (RGBA)
+OAK_DARK = (86, 56, 33, 255)
+OAK_MID = (115, 76, 44, 255)
+OAK_LIGHT = (145, 98, 58, 255)
+BRASS_DARK = (138, 97, 34, 255)
+BRASS_MID = (188, 141, 56, 255)
+BRASS_BRIGHT = (227, 189, 98, 255)
+CANVAS_DARK = (196, 181, 148, 255)
+CANVAS_MID = (226, 214, 186, 255)
+CANVAS_LIGHT = (242, 234, 214, 255)
+IRON_DARK = (58, 64, 74, 255)
+IRON_MID = (92, 100, 114, 255)
+IRON_LIGHT = (136, 146, 160, 255)
+GLASS_DARK = (72, 120, 142, 255)
+GLASS_LIGHT = (150, 208, 224, 255)
+AETHER_DEEP = (26, 128, 152, 255)
+AETHER_MID = (64, 198, 214, 255)
+AETHER_CORE = (168, 248, 255, 255)
+FIRE_DARK = (188, 64, 24, 255)
+FIRE_BRIGHT = (255, 184, 62, 255)
+CLEAR = (0, 0, 0, 0)
+
+
+def px_grid(fn) -> list[tuple[int, int, int, int]]:
+    return [fn(x, y) for y in range(16) for x in range(16)]
+
+
+def make_timber_brass_border(x: int, y: int) -> tuple[int, int, int, int]:
+    if x in (0, 15) or y in (0, 15):
+        return BRASS_DARK
+    if x in (1, 14) or y in (1, 14):
+        if (x in (1, 14) and y in (1, 14)):
+            return BRASS_BRIGHT
+        return BRASS_MID
+    if y % 4 == 0:
+        return OAK_DARK
+    return OAK_LIGHT if (x + y) % 5 == 0 else OAK_MID
+
+
+def make_helm_front(x: int, y: int) -> tuple[int, int, int, int]:
+    base = make_timber_brass_border(x, y)
+    cx, cy = x - 7.5, y - 7.5
+    dist2 = cx * cx + cy * cy
+    if 18.0 <= dist2 <= 28.0:
+        return BRASS_BRIGHT if (x + y) % 3 == 0 else BRASS_MID
+    if dist2 <= 4.0:
+        return AETHER_MID if dist2 <= 1.5 else BRASS_BRIGHT
+    if abs(cx) < 0.8 and dist2 < 24.0:
+        return BRASS_DARK
+    if abs(cy) < 0.8 and dist2 < 24.0:
+        return BRASS_DARK
+    if abs(abs(cx) - abs(cy)) < 0.9 and dist2 < 22.0:
+        return BRASS_MID
+    return base
+
+
+def make_helm_top(x: int, y: int) -> tuple[int, int, int, int]:
+    base = make_timber_brass_border(x, y)
+    cx, cy = x - 7.5, y - 7.5
+    d2 = cx * cx + cy * cy
+    if 12.0 <= d2 <= 20.0:
+        return BRASS_MID
+    if d2 < 12.0:
+        if abs(cx) < 1.0 and cy < 0:
+            return AETHER_CORE
+        return IRON_DARK if d2 > 6.0 else IRON_MID
+    return base
+
+
+def make_balloon(x: int, y: int) -> tuple[int, int, int, int]:
+    # Stitched cream canvas with brass corner straps and subtle seam shading
+    if x in (0, 15) or y in (0, 15):
+        return BRASS_DARK if (x + y) % 4 == 0 else CANVAS_DARK
+    if x in (7, 8) and y % 2 == 0:
+        return BRASS_MID
+    if y in (7, 8) and x % 2 == 0:
+        return CANVAS_DARK
+    stripe = (x // 4) % 2 == 0
+    if (x in (2, 13) or y in (2, 13)) and (x + y) % 2 == 0:
+        return CANVAS_DARK
+    return CANVAS_LIGHT if stripe and (x + y) % 3 != 0 else CANVAS_MID
+
+
+def make_propeller_front(x: int, y: int) -> tuple[int, int, int, int]:
+    if x in (0, 15) or y in (0, 15):
+        return BRASS_DARK
+    if x in (1, 14) or y in (1, 14):
+        return BRASS_MID
+    cx, cy = x - 7.5, y - 7.5
+    d2 = cx * cx + cy * cy
+    if d2 <= 5.5:
+        return BRASS_BRIGHT if d2 <= 2.0 else BRASS_MID
+    if abs(cx) <= 2.0 and abs(cy) >= 2.0:
+        return OAK_LIGHT if cx < 0 else OAK_MID
+    if abs(cy) <= 2.0 and abs(cx) >= 2.0:
+        return OAK_LIGHT if cy < 0 else OAK_MID
+    return IRON_DARK
+
+
+def make_propeller_side(x: int, y: int) -> tuple[int, int, int, int]:
+    if x in (0, 15) or y in (0, 15):
+        return IRON_DARK
+    if x in (1, 14):
+        return BRASS_MID
+    if y in (6, 7, 8, 9):
+        return BRASS_BRIGHT if y in (7, 8) else BRASS_DARK
+    return IRON_LIGHT if (x + y) % 6 == 0 else IRON_MID
+
+
+def make_thruster_front(x: int, y: int) -> tuple[int, int, int, int]:
+    if x in (0, 15) or y in (0, 15):
+        return IRON_DARK
+    if x in (1, 14) or y in (1, 14):
+        return BRASS_MID
+    cx, cy = x - 7.5, y - 7.5
+    d2 = cx * cx + cy * cy
+    if d2 <= 4.5:
+        return AETHER_CORE
+    if d2 <= 13.0:
+        return AETHER_MID
+    if d2 <= 22.0:
+        return AETHER_DEEP
+    return IRON_MID if (x + y) % 2 == 0 else IRON_DARK
+
+
+def make_thruster_side(x: int, y: int) -> tuple[int, int, int, int]:
+    if x in (0, 15) or y in (0, 15):
+        return IRON_DARK
+    if x in (1, 14) or y in (1, 14):
+        return IRON_LIGHT
+    if y in (6, 7, 8, 9) and 3 <= x <= 12:
+        return AETHER_CORE if y in (7, 8) and 5 <= x <= 10 else AETHER_MID
+    if x in (2, 13) and y in (3, 12):
+        return BRASS_BRIGHT
+    return IRON_MID
+
+
+def make_boiler_front(lit: bool):
+    def fn(x: int, y: int) -> tuple[int, int, int, int]:
+        if x in (0, 15) or y in (0, 15):
+            return IRON_DARK
+        if x in (1, 14) or y in (1, 14):
+            return IRON_LIGHT if (x == 1 or y == 1) else IRON_MID
+        if 3 <= x <= 12 and 7 <= y <= 13:
+            if y == 7 or x in (3, 12) or y == 13:
+                return BRASS_DARK
+            if lit:
+                return FIRE_BRIGHT if (x + y) % 2 == 0 and y >= 9 else FIRE_DARK
+            return IRON_DARK
+        if 4 <= x <= 6 and 2 <= y <= 4:
+            return BRASS_BRIGHT if lit else GLASS_DARK
+        if 9 <= x <= 11 and 2 <= y <= 4:
+            return AETHER_CORE if lit else GLASS_LIGHT
+        return IRON_MID
+    return fn
+
+
+def make_boiler_side(x: int, y: int) -> tuple[int, int, int, int]:
+    if x in (0, 15) or y in (0, 15):
+        return IRON_DARK
+    if x in (3, 12) and y in (3, 12):
+        return BRASS_BRIGHT
+    if y in (7, 8):
+        return BRASS_MID
+    return IRON_LIGHT if (x == 1 or y == 1) else IRON_MID
+
+
+def make_ballast(x: int, y: int) -> tuple[int, int, int, int]:
+    if x in (0, 15) or y in (0, 15):
+        return IRON_DARK
+    if x in (1, 14) or y in (1, 14):
+        return BRASS_MID
+    if 3 <= x <= 12 and 3 <= y <= 12:
+        if y >= 8:
+            return AETHER_MID if (x + y) % 3 != 0 else AETHER_DEEP
+        return GLASS_LIGHT if (x + y) % 4 == 0 else GLASS_DARK
+    return IRON_MID
+
+
+def make_mooring(x: int, y: int) -> tuple[int, int, int, int]:
+    if y in (0, 1, 2):
+        return BRASS_BRIGHT if (x + y) % 3 == 0 else BRASS_MID
+    if y in (3, 12):
+        return BRASS_DARK
+    if x in (0, 15) or y == 15:
+        return OAK_DARK
+    return OAK_LIGHT if (x in (5, 6, 10)) else OAK_MID
+
+
+def make_wrench(x: int, y: int) -> tuple[int, int, int, int]:
+    # Diagonal brass shipwright wrench
+    if 1 <= x <= 6 and 1 <= y <= 6:
+        if (x + y) >= 5 and abs(x - y) <= 2:
+            if x <= 3 and y <= 3:
+                return CLEAR
+            return BRASS_BRIGHT if (x + y) == 6 else BRASS_MID
+    if abs(x - y) <= 1 and 5 <= x <= 13 and 5 <= y <= 13:
+        return BRASS_DARK if x > y else BRASS_MID
+    if 11 <= x <= 14 and 11 <= y <= 14 and abs(x - y) <= 1:
+        return OAK_DARK
+    return CLEAR
+
+
+def emit_block_cube_all(name: str, tex: str) -> None:
+    write_json(
+        ASSETS / "models" / "block" / f"{name}.json",
+        {"parent": "minecraft:block/cube_all", "textures": {"all": f"skycraft:block/{tex}"}},
+    )
+    write_json(
+        ASSETS / "blockstates" / f"{name}.json",
+        {"variants": {"": {"model": f"skycraft:block/{name}"}}},
+    )
+    write_json(
+        ASSETS / "items" / f"{name}.json",
+        {"model": {"type": "minecraft:model", "model": f"skycraft:block/{name}"}},
+    )
+
+
+def emit_block_horizontal(name: str, front: str, side: str, top: str, lit_front: str | None = None) -> None:
+    def model(mname: str, fr: str) -> None:
+        write_json(
+            ASSETS / "models" / "block" / f"{mname}.json",
+            {
+                "parent": "minecraft:block/orientable",
+                "textures": {
+                    "top": f"skycraft:block/{top}",
+                    "front": f"skycraft:block/{fr}",
+                    "side": f"skycraft:block/{side}",
+                },
+            },
+        )
+
+    model(name, front)
+    if lit_front:
+        model(f"{name}_lit", lit_front)
+
+    rot = {"north": 0, "east": 90, "south": 180, "west": 270}
+    variants = {}
+    for d, y in rot.items():
+        if lit_front:
+            variants[f"facing={d},lit=false"] = {"model": f"skycraft:block/{name}", "y": y}
+            variants[f"facing={d},lit=true"] = {"model": f"skycraft:block/{name}_lit", "y": y}
+        else:
+            variants[f"facing={d}"] = {"model": f"skycraft:block/{name}", "y": y}
+
+    write_json(ASSETS / "blockstates" / f"{name}.json", {"variants": variants})
+    write_json(
+        ASSETS / "items" / f"{name}.json",
+        {"model": {"type": "minecraft:model", "model": f"skycraft:block/{name}"}},
+    )
+
+
+def emit_block_6way(name: str, front: str, side: str) -> None:
+    write_json(
+        ASSETS / "models" / "block" / f"{name}.json",
+        {
+            "parent": "minecraft:block/cube_bottom_top",
+            "textures": {
+                "top": f"skycraft:block/{front}",
+                "bottom": f"skycraft:block/{side}",
+                "side": f"skycraft:block/{side}",
+            },
+        },
+    )
+    variants = {
+        "facing=up": {"model": f"skycraft:block/{name}"},
+        "facing=down": {"model": f"skycraft:block/{name}", "x": 180},
+        "facing=north": {"model": f"skycraft:block/{name}", "x": 90},
+        "facing=south": {"model": f"skycraft:block/{name}", "x": 90, "y": 180},
+        "facing=east": {"model": f"skycraft:block/{name}", "x": 90, "y": 90},
+        "facing=west": {"model": f"skycraft:block/{name}", "x": 90, "y": 270},
+    }
+    write_json(ASSETS / "blockstates" / f"{name}.json", {"variants": variants})
+    write_json(
+        ASSETS / "items" / f"{name}.json",
+        {"model": {"type": "minecraft:model", "model": f"skycraft:block/{name}"}},
+    )
+
+
+def emit_loot_self(name: str) -> None:
+    write_json(
+        DATA / "loot_table" / "blocks" / f"{name}.json",
+        {
+            "type": "minecraft:block",
+            "pools": [
+                {
+                    "rolls": 1,
+                    "entries": [{"type": "minecraft:item", "name": f"skycraft:{name}"}],
+                    "conditions": [{"condition": "minecraft:survives_explosion"}],
+                }
+            ],
+        },
+    )
+
+
+def emit_shaped(name: str, pattern: list[str], key: dict[str, str], result: str, count: int = 1) -> None:
+    write_json(
+        DATA / "recipe" / f"{name}.json",
+        {
+            "type": "minecraft:crafting_shaped",
+            "pattern": pattern,
+            "key": key,
+            "result": {"id": result, "count": count},
+        },
+    )
+
+
+def main() -> None:
+    # 1. Original 16x16 RGBA textures
+    textures = {
+        "block/ship_helm_front": px_grid(make_helm_front),
+        "block/ship_helm_side": px_grid(make_timber_brass_border),
+        "block/ship_helm_top": px_grid(make_helm_top),
+        "block/balloon_envelope": px_grid(make_balloon),
+        "block/ship_propeller_front": px_grid(make_propeller_front),
+        "block/ship_propeller_side": px_grid(make_propeller_side),
+        "block/aether_thruster_front": px_grid(make_thruster_front),
+        "block/aether_thruster_side": px_grid(make_thruster_side),
+        "block/steam_boiler_front": px_grid(make_boiler_front(False)),
+        "block/steam_boiler_front_lit": px_grid(make_boiler_front(True)),
+        "block/steam_boiler_side": px_grid(make_boiler_side),
+        "block/ballast_tank": px_grid(make_ballast),
+        "block/mooring_post": px_grid(make_mooring),
+        "item/shipwright_wrench": px_grid(make_wrench),
+    }
+    for rel, pix in textures.items():
+        write_png(ASSETS / "textures" / f"{rel}.png", 16, pix)
+
+    # 2. Block models, blockstates, and MC 26.4.1 items/*.json pointers
+    emit_block_horizontal("ship_helm", "ship_helm_front", "ship_helm_side", "ship_helm_top")
+    emit_block_cube_all("balloon_envelope", "balloon_envelope")
+    emit_block_6way("ship_propeller", "ship_propeller_front", "ship_propeller_side")
+    emit_block_6way("aether_thruster", "aether_thruster_front", "aether_thruster_side")
+    emit_block_horizontal(
+        "steam_boiler",
+        "steam_boiler_front",
+        "steam_boiler_side",
+        "steam_boiler_side",
+        lit_front="steam_boiler_front_lit",
+    )
+    emit_block_cube_all("ballast_tank", "ballast_tank")
+    emit_block_cube_all("mooring_post", "mooring_post")
+
+    # Invisible internal anchor block (no item, empty model)
+    write_json(ASSETS / "models" / "block" / "ship_anchor.json", {"elements": []})
+    write_json(
+        ASSETS / "blockstates" / "ship_anchor.json",
+        {"variants": {"": {"model": "skycraft:block/ship_anchor"}}},
+    )
+
+    # Shipwright Wrench item
+    write_json(
+        ASSETS / "models" / "item" / "shipwright_wrench.json",
+        {"parent": "minecraft:item/generated", "textures": {"layer0": "skycraft:item/shipwright_wrench"}},
+    )
+    write_json(
+        ASSETS / "items" / "shipwright_wrench.json",
+        {"model": {"type": "minecraft:model", "model": "skycraft:item/shipwright_wrench"}},
+    )
+
+    # 3. Atlas sources
+    atlas_sources = [
+        {"type": "minecraft:single", "resource": f"skycraft:{rel}"}
+        for rel in sorted(textures.keys())
+    ]
+    write_json(MC_ATLAS / "blocks.json", {"sources": atlas_sources})
+
+    # 4. Lang
+    write_json(
+        ASSETS / "lang" / "en_us.json",
+        {
+            "block.skycraft.ship_helm": "Ship Helm",
+            "block.skycraft.ship_anchor": "Ship Anchor",
+            "block.skycraft.balloon_envelope": "Balloon Envelope",
+            "block.skycraft.ship_propeller": "Ship Propeller",
+            "block.skycraft.aether_thruster": "Aether Thruster",
+            "block.skycraft.steam_boiler": "Steam Boiler",
+            "block.skycraft.ballast_tank": "Ballast Tank",
+            "block.skycraft.mooring_post": "Mooring Post",
+            "item.skycraft.shipwright_wrench": "Shipwright Wrench",
+            "itemGroup.skycraft.main": "Horizon Skycraft",
+        },
+    )
+
+    # 5. Loot tables (all 7 player-facing blocks)
+    for b in [
+        "ship_helm",
+        "balloon_envelope",
+        "ship_propeller",
+        "aether_thruster",
+        "steam_boiler",
+        "ballast_tank",
+        "mooring_post",
+    ]:
+        emit_loot_self(b)
+
+    # 6. Survival recipes (vanilla ingredients only, zero #c: dependency breakage)
+    emit_shaped(
+        "ship_helm",
+        ["GCG", "PBP", "PCP"],
+        {"G": "minecraft:gold_ingot", "C": "minecraft:compass", "P": "minecraft:oak_planks", "B": "minecraft:copper_ingot"},
+        "skycraft:ship_helm",
+    )
+    emit_shaped(
+        "balloon_envelope",
+        ["WSW", "S S", "WSW"],
+        {"W": "minecraft:white_wool", "S": "minecraft:string"},
+        "skycraft:balloon_envelope",
+        count=4,
+    )
+    emit_shaped(
+        "ship_propeller",
+        [" P ", "PCP", " P "],
+        {"P": "minecraft:oak_planks", "C": "minecraft:copper_ingot"},
+        "skycraft:ship_propeller",
+    )
+    emit_shaped(
+        "aether_thruster",
+        ["ICI", "ADA", "IRI"],
+        {
+            "I": "minecraft:iron_ingot",
+            "C": "minecraft:copper_ingot",
+            "A": "minecraft:amethyst_shard",
+            "D": "minecraft:diamond",
+            "R": "minecraft:redstone",
+        },
+        "skycraft:aether_thruster",
+    )
+    emit_shaped(
+        "steam_boiler",
+        ["ICI", "IFI", "III"],
+        {"I": "minecraft:iron_ingot", "C": "minecraft:copper_ingot", "F": "minecraft:furnace"},
+        "skycraft:steam_boiler",
+    )
+    emit_shaped(
+        "ballast_tank",
+        ["IGI", "GWG", "IGI"],
+        {"I": "minecraft:iron_ingot", "G": "minecraft:glass", "W": "minecraft:water_bucket"},
+        "skycraft:ballast_tank",
+    )
+    emit_shaped(
+        "mooring_post",
+        ["C", "P", "P"],
+        {"C": "minecraft:copper_ingot", "P": "minecraft:oak_log"},
+        "skycraft:mooring_post",
+        count=2,
+    )
+    emit_shaped(
+        "shipwright_wrench",
+        [" C ", " CC", "P  "],
+        {"C": "minecraft:copper_ingot", "P": "minecraft:stick"},
+        "skycraft:shipwright_wrench",
+    )
+
+    # 7. Mineable tags
+    write_json(
+        MC_TAGS / "mineable" / "pickaxe.json",
+        {
+            "replace": False,
+            "values": [
+                "skycraft:aether_thruster",
+                "skycraft:steam_boiler",
+                "skycraft:ballast_tank",
+            ],
+        },
+    )
+    write_json(
+        MC_TAGS / "mineable" / "axe.json",
+        {
+            "replace": False,
+            "values": [
+                "skycraft:ship_helm",
+                "skycraft:ship_propeller",
+                "skycraft:mooring_post",
+            ],
+        },
+    )
+
+    # 8. Horizon 26.4.1 content declarations (blocks, items, creative tab)
+    hblock = DATA / "horizon" / "block"
+    hitem = DATA / "horizon" / "item"
+    htab = DATA / "horizon" / "creative_tab"
+
+    cardinal = {"type": "enum", "values": ["north", "east", "south", "west"]}
+    sixway = {"type": "enum", "values": ["north", "east", "south", "west", "up", "down"]}
+
+    write_json(
+        hblock / "ship_helm.json",
+        {
+            "template": "minecraft:oak_planks",
+            "item": True,
+            "properties": {"hardness": 2.5, "explosion_resistance": 6.0, "sounds": "minecraft:wood", "requires_tool": False},
+            "state_properties": {"facing": cardinal},
+            "default_state": {"facing": "north"},
+        },
+    )
+    write_json(
+        hblock / "ship_anchor.json",
+        {
+            "template": "minecraft:air",
+            "item": False,
+            "properties": {"hardness": -1.0, "explosion_resistance": 3600000.0, "occludes": False, "replaceable": False},
+        },
+    )
+    write_json(
+        hblock / "balloon_envelope.json",
+        {
+            "template": "minecraft:white_wool",
+            "item": True,
+            "properties": {"hardness": 0.8, "explosion_resistance": 2.0, "sounds": "minecraft:wool", "requires_tool": False},
+        },
+    )
+    write_json(
+        hblock / "ship_propeller.json",
+        {
+            "template": "minecraft:oak_planks",
+            "item": True,
+            "properties": {"hardness": 2.0, "explosion_resistance": 5.0, "sounds": "minecraft:wood", "requires_tool": False, "occludes": False},
+            "state_properties": {"facing": sixway},
+            "default_state": {"facing": "north"},
+        },
+    )
+    write_json(
+        hblock / "aether_thruster.json",
+        {
+            "template": "minecraft:iron_block",
+            "item": True,
+            "properties": {"hardness": 3.5, "explosion_resistance": 8.0, "sounds": "minecraft:metal", "requires_tool": True, "light": 6},
+            "state_properties": {"facing": sixway},
+            "default_state": {"facing": "north"},
+        },
+    )
+    write_json(
+        hblock / "steam_boiler.json",
+        {
+            "template": "minecraft:iron_block",
+            "item": True,
+            "properties": {"hardness": 3.5, "explosion_resistance": 8.0, "sounds": "minecraft:metal", "requires_tool": True},
+            "state_properties": {"facing": cardinal, "lit": {"type": "boolean"}},
+            "default_state": {"facing": "north", "lit": "false"},
+            "state_light": {"properties": ["lit"], "values": {"false": 0, "true": 13}},
+        },
+    )
+    write_json(
+        hblock / "ballast_tank.json",
+        {
+            "template": "minecraft:iron_block",
+            "item": True,
+            "properties": {"hardness": 3.0, "explosion_resistance": 6.0, "sounds": "minecraft:metal", "requires_tool": True, "occludes": False},
+        },
+    )
+    write_json(
+        hblock / "mooring_post.json",
+        {
+            "template": "minecraft:oak_log",
+            "item": True,
+            "properties": {"hardness": 2.5, "explosion_resistance": 6.0, "sounds": "minecraft:wood", "requires_tool": False, "occludes": False},
+        },
+    )
+    write_json(
+        hitem / "shipwright_wrench.json",
+        {"template": "minecraft:copper_ingot", "max_stack_size": 1},
+    )
+    write_json(
+        htab / "main.json",
+        {
+            "title": "itemGroup.skycraft.main",
+            "icon": "skycraft:ship_helm",
+            "items": [
+                "skycraft:ship_helm",
+                "skycraft:balloon_envelope",
+                "skycraft:ship_propeller",
+                "skycraft:aether_thruster",
+                "skycraft:steam_boiler",
+                "skycraft:ballast_tank",
+                "skycraft:mooring_post",
+                "skycraft:shipwright_wrench",
+            ],
+        },
+    )
+
+    print(f"OK: generated {len(textures)} textures, 8 blocks, 1 item, 8 recipes, 7 loot tables, Horizon declarations")
+
+
+if __name__ == "__main__":
+    main()

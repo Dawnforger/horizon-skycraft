@@ -1,0 +1,8 @@
+[package]
+name = "skycraft_logic_tests"
+version = "0.1.0-alpha.1"
+edition = "2024"
+publish = false
+
+[lib]
+path = "lib.rs"

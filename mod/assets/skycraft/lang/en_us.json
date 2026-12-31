@@ -1,0 +1,12 @@
+{
+  "block.skycraft.ship_helm": "Ship Helm",
+  "block.skycraft.ship_anchor": "Ship Anchor",
+  "block.skycraft.balloon_envelope": "Balloon Envelope",
+  "block.skycraft.ship_propeller": "Ship Propeller",
+  "block.skycraft.aether_thruster": "Aether Thruster",
+  "block.skycraft.steam_boiler": "Steam Boiler",
+  "block.skycraft.ballast_tank": "Ballast Tank",
+  "block.skycraft.mooring_post": "Mooring Post",
+  "item.skycraft.shipwright_wrench": "Shipwright Wrench",
+  "itemGroup.skycraft.main": "Horizon Skycraft"
+}

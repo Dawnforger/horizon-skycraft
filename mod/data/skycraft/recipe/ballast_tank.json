@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "IGI",
+    "GWG",
+    "IGI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "G": "minecraft:glass",
+    "W": "minecraft:water_bucket"
+  },
+  "result": {
+    "id": "skycraft:ballast_tank",
+    "count": 1
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " C ",
+    " CC",
+    "P  "
+  ],
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "P": "minecraft:stick"
+  },
+  "result": {
+    "id": "skycraft:shipwright_wrench",
+    "count": 1
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/aether_thruster_front"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/aether_thruster_side"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ballast_tank"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/balloon_envelope"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/mooring_post"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ship_helm_front"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ship_helm_side"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ship_helm_top"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ship_propeller_front"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ship_propeller_side"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/steam_boiler_front"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/steam_boiler_front_lit"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/steam_boiler_side"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:item/shipwright_wrench"
+    }
+  ]
+}

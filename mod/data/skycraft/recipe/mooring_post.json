@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "C",
+    "P",
+    "P"
+  ],
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "P": "minecraft:oak_log"
+  },
+  "result": {
+    "id": "skycraft:mooring_post",
+    "count": 2
+  }
+}
