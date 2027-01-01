@@ -6,6 +6,7 @@ use crate::sim::vessel::{ID_GYRO, ID_PROPELLER, VesselBlock, VesselStats};
 use mod_api::{BlockEntityDrawContext, ClientHost};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Compact client mirror of a flying vessel synced from the server.
 #[derive(Clone, Debug)]
@@ -43,6 +44,9 @@ pub struct ClientVessel {
 static CLIENT_VESSELS: Mutex<BTreeMap<String, ClientVessel>> = Mutex::new(BTreeMap::new());
 /// Per-vessel `(game_time, partial_bits)` stamp preventing double-draw during anchor handoff.
 static LAST_DRAWN_FRAME: Mutex<BTreeMap<String, (i64, u32)>> = Mutex::new(BTreeMap::new());
+/// Ensures client render interpolation advances exactly once per client tick, phase-locked
+/// with `local_player_moved` (with a `client_tick_post` fallback when the player isn't ticking).
+static ADVANCED_THIS_TICK: AtomicBool = AtomicBool::new(false);
 
 pub fn upsert(mut vessel: ClientVessel) {
     let mut map = lock(&CLIENT_VESSELS);
@@ -64,9 +68,7 @@ pub fn upsert(mut vessel: ClientVessel) {
     map.insert(vessel.id.clone(), vessel);
 }
 
-/// Advances each flying vessel's client render interpolation window once per client tick,
-/// staying phase-locked with `draw.partial()` and vanilla local-player movement interpolation.
-pub fn client_tick_interpolate() {
+fn advance_client_tick_inner() {
     for v in lock(&CLIENT_VESSELS).values_mut() {
         v.render_prev_pos = v.render_pos;
         v.render_prev_yaw = v.render_yaw;
@@ -74,6 +76,22 @@ pub fn client_tick_interpolate() {
         v.render_pos = v.pose.pos;
         v.render_yaw = v.pose.yaw_deg;
         v.render_pitch = v.pose.pitch_deg;
+    }
+}
+
+/// Advances each flying vessel's client render interpolation window at the exact moment
+/// `local_player_moved` runs, so the ship mesh, local player model, and camera interpolate
+/// across the exact same `(prev -> cur)` tick endpoints with zero 1-tick lag or jitter.
+pub fn advance_client_tick() {
+    advance_client_tick_inner();
+    ADVANCED_THIS_TICK.store(true, Ordering::Release);
+}
+
+/// Fallback called from `client_tick_post` for ticks where `local_player_moved` did not fire
+/// (e.g. spectator/dead/loading), and resets the per-tick latch for the next tick.
+pub fn advance_client_tick_if_needed() {
+    if !ADVANCED_THIS_TICK.swap(false, Ordering::AcqRel) {
+        advance_client_tick_inner();
     }
 }
 

@@ -23,6 +23,9 @@ struct PilotClient {
     saved_camera: Option<CameraType>,
     /// Pending camera mode change applied on the client tick.
     pending_camera: Option<CameraType>,
+    /// `(prev_yaw, cur_yaw)` applied to the pilot's body model after `tick_player_model` so
+    /// the player's torso stays steadily aligned instead of twisting toward ship velocity.
+    pilot_body_yaw: Option<(f32, f32)>,
 }
 
 static STATE: Mutex<PilotClient> = Mutex::new(PilotClient {
@@ -41,6 +44,7 @@ static STATE: Mutex<PilotClient> = Mutex::new(PilotClient {
     pilot_local: None,
     saved_camera: None,
     pending_camera: None,
+    pilot_body_yaw: None,
 });
 
 pub fn set_piloting(ship_id: Option<String>, hover_lock: bool) {
@@ -52,6 +56,7 @@ pub fn set_piloting(ship_id: Option<String>, hover_lock: bool) {
     s.hover_lock = hover_lock;
     if changed {
         s.pilot_local = None;
+        s.pilot_body_yaw = None;
         if !was_piloting && now_piloting {
             s.pending_camera = Some(CameraType::ThirdPersonBack);
         } else if was_piloting && !now_piloting {
@@ -98,6 +103,10 @@ pub fn pilot_local_offset() -> Option<[f64; 3]> {
 
 pub fn set_pilot_local_offset(offset: [f64; 3]) {
     lock(&STATE).pilot_local = Some(offset);
+}
+
+pub fn set_pilot_body_yaw(prev_yaw: f32, cur_yaw: f32) {
+    lock(&STATE).pilot_body_yaw = Some((prev_yaw, cur_yaw));
 }
 
 pub fn set_link_keys(links: Vec<(u8, String)>) {
@@ -154,6 +163,10 @@ pub fn on_input_key(host: &dyn ClientHost, event: &InputKeyEvent<'_>) {
 /// Polls rebindable flight controls via `ClientHost::is_key_down` and sends steering + trigger actions.
 pub fn flush(host: &mut dyn ClientHost) {
     apply_camera_transition(host);
+    if let Some((prev_yaw, cur_yaw)) = lock(&STATE).pilot_body_yaw.take() {
+        let _ = host.set_local_body_yaw(cur_yaw);
+        let _ = host.set_local_body_yaw_previous(prev_yaw);
+    }
     keybinds::ensure_loaded(host);
     let binds = keybinds::snapshot();
     let fwd = host.is_key_down(&binds.forward);

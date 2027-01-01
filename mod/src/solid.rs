@@ -4,16 +4,11 @@ use crate::game::{self, lock};
 use crate::pilot;
 use crate::render;
 use crate::sim::obb;
-use crate::sim::physics::VesselPose;
+use crate::sim::physics::{self, VesselPose};
 use crate::world_store::SkycraftState;
 use mod_api::{ClientHost, LevelRef, ServerHost};
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Mutex;
+use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
-
-/// Tracks each vessel's `(pos, yaw_deg)` from the previous client tick so `local_player_moved`
-/// computes exact tick-to-tick deck carry deltas without double-carrying or missing frames.
-static LAST_VESSEL_POSES: Mutex<BTreeMap<String, ([f64; 3], f32)>> = Mutex::new(BTreeMap::new());
 
 /// Server-side `level_tick_post`: carries non-player entities standing on or colliding with ships
 /// and holds up grounded/piloting players via `PlayerRef::hold_up` so the server never fall-kicks.
@@ -101,24 +96,18 @@ pub fn server_level_tick(state: &SkycraftState, host: &mut dyn ServerHost, level
     }
 }
 
-/// Client-side `local_player_moved` (runs AFTER vanilla walking & gravity, BEFORE `sendChanges`):
-/// keeps pilots firmly attached to their ship and resolves solid OBB floor/wall collision so
-/// players can stand, walk, and jump on flying ships without ever phasing through decks.
+/// Client-side `local_player_moved` (runs AFTER vanilla walking & gravity, BEFORE `sendChanges`
+/// and BEFORE `tick_player_model`): advances ship render interpolation on this exact tick so
+/// ship, player model, and camera stay 100% phase-locked with zero jitter, keeps pilots attached
+/// and rotates camera facing with the ship, and resolves solid OBB collision for walking on deck.
 pub fn client_local_player_moved(host: &mut dyn ClientHost) {
+    // Advance ship render endpoints right here so `v.render_prev_* -> v.render_*` matches
+    // `player.previous_position -> player.position` on the exact same tick!
+    render::advance_client_tick();
     let vessels = render::all();
     if vessels.is_empty() {
-        lock(&LAST_VESSEL_POSES).clear();
         return;
     }
-    let prev_poses = {
-        let mut cache = lock(&LAST_VESSEL_POSES);
-        let prev = cache.clone();
-        cache.retain(|id, _| vessels.iter().any(|v| &v.id == id));
-        for v in &vessels {
-            cache.insert(v.id.clone(), (v.pose.pos, v.pose.yaw_deg));
-        }
-        prev
-    };
 
     let Some(player) = host.local_player() else {
         return;
@@ -128,16 +117,15 @@ pub fn client_local_player_moved(host: &mut dyn ClientHost) {
     };
     let vel = player.entity().velocity(host).unwrap_or([0.0; 3]);
 
-    // 1. Active pilot lock: keep the captain firmly attached to their standing spot at the Helm.
+    // 1. Active pilot lock: keep the captain phase-locked to their Helm spot and rotate the
+    //    camera smoothly alongside the ship's yaw so they never chase visual alignment.
     if let Some(active_id) = pilot::active_ship()
         && let Some(v) = vessels.iter().find(|v| v.id == active_id)
     {
         let local_offset = match pilot::pilot_local_offset() {
             Some(off) => off,
             None => {
-                // Capture player's ship-local position on the first tick of piloting,
-                // resolving onto the deck surface if slightly overlapping or off-ship.
-                let raw_local = obb::world_to_local(pos, v.pose.pos, v.pose.yaw_deg);
+                let raw_local = obb::world_to_local(pos, v.render_pos, v.render_yaw);
                 let in_hull = raw_local[0] >= f64::from(v.min_local[0]) - 2.0
                     && raw_local[0] <= f64::from(v.max_local[0]) + 3.0
                     && raw_local[1] >= f64::from(v.min_local[1]) - 1.0
@@ -146,8 +134,10 @@ pub fn client_local_player_moved(host: &mut dyn ClientHost) {
                     && raw_local[2] <= f64::from(v.max_local[2]) + 3.0;
                 let chosen = if in_hull {
                     let static_pose = VesselPose {
-                        prev_pos: v.pose.pos,
-                        prev_yaw_deg: v.pose.yaw_deg,
+                        pos: v.render_pos,
+                        prev_pos: v.render_pos,
+                        yaw_deg: v.render_yaw,
+                        prev_yaw_deg: v.render_yaw,
                         ..v.pose
                     };
                     let res = obb::collide_entity_with_vessel(
@@ -159,9 +149,8 @@ pub fn client_local_player_moved(host: &mut dyn ClientHost) {
                         &static_pose,
                         &v.blocks,
                     );
-                    obb::world_to_local(res.position, v.pose.pos, v.pose.yaw_deg)
+                    obb::world_to_local(res.position, v.render_pos, v.render_yaw)
                 } else {
-                    // Fallback: stand neatly on top of the Helm block `[0.5, 1.0, 0.5]`.
                     [0.5, 1.0, 0.5]
                 };
                 pilot::set_pilot_local_offset(chosen);
@@ -169,7 +158,7 @@ pub fn client_local_player_moved(host: &mut dyn ClientHost) {
             }
         };
 
-        let target = obb::local_to_world(local_offset, v.pose.pos, v.pose.yaw_deg);
+        let target = obb::local_to_world(local_offset, v.render_pos, v.render_yaw);
         let delta = [target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]];
         if delta.iter().all(|c| c.is_finite() && c.abs() <= 48.0)
             && (delta[0].abs() > 1e-4 || delta[1].abs() > 1e-4 || delta[2].abs() > 1e-4)
@@ -179,6 +168,19 @@ pub fn client_local_player_moved(host: &mut dyn ClientHost) {
         host.set_local_player_velocity([0.0, 0.0, 0.0]);
         host.set_local_player_on_ground(true);
         let _ = host.reset_local_fall_distance();
+
+        // Smoothly rotate camera yaw by the ship's exact tick turn delta (preserving previous
+        // yaw so `lerp(yRotO, yRot, partial)` turns in lockstep with the ship at full FPS).
+        let dyaw = physics::shortest_angle_delta_deg(v.render_prev_yaw, v.render_yaw);
+        if let Some([cur_yaw, cur_pitch]) = host.local_rotation() {
+            let new_yaw = cur_yaw + dyaw;
+            if dyaw.abs() > 1e-4 {
+                let _ = host.set_local_rotation(new_yaw, cur_pitch);
+                let _ = host.set_local_rotation_previous(cur_yaw, cur_pitch);
+            }
+            pilot::set_pilot_body_yaw(cur_yaw, new_yaw);
+        }
+
         let payload = game::encode_client_motion(true, target);
         let _ = host.send_payload_to_server(&game::client_motion_channel(), payload);
         return;
@@ -191,9 +193,9 @@ pub fn client_local_player_moved(host: &mut dyn ClientHost) {
     let mut touched = false;
 
     for v in &vessels {
-        let dx = pos[0] - v.pose.pos[0];
-        let dy = pos[1] - v.pose.pos[1];
-        let dz = pos[2] - v.pose.pos[2];
+        let dx = pos[0] - v.render_pos[0];
+        let dy = pos[1] - v.render_pos[1];
+        let dz = pos[2] - v.render_pos[2];
         let radius = ((v.max_local[0] - v.min_local[0])
             .abs()
             .max((v.max_local[1] - v.min_local[1]).abs())
@@ -202,13 +204,11 @@ pub fn client_local_player_moved(host: &mut dyn ClientHost) {
         if dx * dx + dy * dy + dz * dz > radius * radius {
             continue;
         }
-        let (prev_pos, prev_yaw) = prev_poses
-            .get(&v.id)
-            .copied()
-            .unwrap_or((v.pose.pos, v.pose.yaw_deg));
         let step_pose = VesselPose {
-            prev_pos,
-            prev_yaw_deg: prev_yaw,
+            pos: v.render_pos,
+            prev_pos: v.render_prev_pos,
+            yaw_deg: v.render_yaw,
+            prev_yaw_deg: v.render_prev_yaw,
             ..v.pose
         };
         let res = obb::collide_entity_with_vessel(pos, vel, 0.3, 1.8, 0.6, &step_pose, &v.blocks);
