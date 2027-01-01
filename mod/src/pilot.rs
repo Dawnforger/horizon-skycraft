@@ -1,8 +1,9 @@
-//! Client-side helm input capture (`movement_input_v2`) and ship steering sync.
+//! Client-side helm input capture using rebindable controls + Signal Link key triggers.
 
-use crate::game::{self, lock};
+use crate::game::{self, HelmAction, lock};
+use crate::keybinds;
 use crate::sim::physics::PilotInput;
-use mod_api::{ClientHost, MovementInputV2Event};
+use mod_api::{ClientHost, InputKeyEvent, KeyAction, MovementInputV2Event};
 use std::sync::Mutex;
 
 #[derive(Clone, Debug, Default)]
@@ -12,6 +13,9 @@ struct PilotClient {
     pending: PilotInput,
     last_sent: Option<PilotInput>,
     keepalive: u32,
+    /// `(slot, normalized_key)` pairs synced from the active vessel's Helm.
+    link_keys: Vec<(u8, String)>,
+    pending_actions: Vec<HelmAction>,
 }
 
 static STATE: Mutex<PilotClient> = Mutex::new(PilotClient {
@@ -25,6 +29,8 @@ static STATE: Mutex<PilotClient> = Mutex::new(PilotClient {
     },
     last_sent: None,
     keepalive: 0,
+    link_keys: Vec::new(),
+    pending_actions: Vec::new(),
 });
 
 pub fn set_piloting(ship_id: Option<String>, hover_lock: bool) {
@@ -41,45 +47,95 @@ pub fn set_piloting(ship_id: Option<String>, hover_lock: bool) {
     s.keepalive = 0;
 }
 
+pub fn set_link_keys(links: Vec<(u8, String)>) {
+    lock(&STATE).link_keys = links;
+}
+
 pub fn active_ship() -> Option<String> {
     lock(&STATE).ship_id.clone()
 }
 
-/// Captures movement keys on the client when piloting an airship and holds the pilot steady.
+/// Suppresses vanilla walk/jump/sneak movement while piloting so the player stays glued to the helm.
 pub fn on_movement_input(event: &mut MovementInputV2Event) {
-    let mut s = lock(&STATE);
-    if s.ship_id.is_none() {
+    if lock(&STATE).ship_id.is_none() {
         return;
     }
-    let throttle = (i8::from(event.forward_key) - i8::from(event.backward_key)).clamp(-1, 1);
-    let yaw = (i8::from(event.right_key) - i8::from(event.left_key)).clamp(-1, 1);
-    let climb = (i8::from(event.jump) - i8::from(event.sneak)).clamp(-1, 1);
-    s.pending = PilotInput {
-        throttle,
-        yaw,
-        climb,
-        hover_lock: s.hover_lock,
-    };
     event.forward = 0.0;
     event.strafe = 0.0;
     event.jump = false;
     event.sneak = false;
 }
 
-/// Sends changed or periodic keepalive pilot inputs to the server from `client_tick_post`.
+/// Handles one-shot key presses (`hover_toggle` and bound Signal Link triggers) while piloting.
+pub fn on_input_key(host: &dyn ClientHost, event: &InputKeyEvent<'_>) {
+    if event.action != KeyAction::Press || host.mod_screen().is_some() {
+        return;
+    }
+    let pressed = keybinds::normalize_key_name(event.key);
+    let binds = keybinds::snapshot();
+    let mut s = lock(&STATE);
+    let Some(ship_id) = s.ship_id.clone() else {
+        return;
+    };
+
+    if pressed == binds.hover_toggle {
+        s.pending_actions.push(HelmAction::ToggleHover {
+            ship_id: ship_id.clone(),
+        });
+    }
+    let matched_slots: Vec<u8> = s
+        .link_keys
+        .iter()
+        .filter(|(_, k)| *k == pressed)
+        .map(|(slot, _)| *slot)
+        .collect();
+    for slot in matched_slots {
+        s.pending_actions.push(HelmAction::TriggerLink {
+            helm_pos: [0; 3],
+            ship_id: ship_id.clone(),
+            slot,
+        });
+    }
+}
+
+/// Polls rebindable flight controls via `ClientHost::is_key_down` and sends steering + trigger actions.
 pub fn flush(host: &mut dyn ClientHost) {
-    let payload = {
+    keybinds::ensure_loaded(host);
+    let binds = keybinds::snapshot();
+    let fwd = host.is_key_down(&binds.forward);
+    let back = host.is_key_down(&binds.backward);
+    let left = host.is_key_down(&binds.left);
+    let right = host.is_key_down(&binds.right);
+    let climb = host.is_key_down(&binds.climb);
+    let descend = host.is_key_down(&binds.descend);
+
+    let (input_payload, actions) = {
         let mut s = lock(&STATE);
+        let actions = std::mem::take(&mut s.pending_actions);
         let Some(ship_id) = s.ship_id.clone() else {
             return;
         };
+        s.pending = PilotInput {
+            throttle: (i8::from(fwd) - i8::from(back)).clamp(-1, 1),
+            yaw: (i8::from(right) - i8::from(left)).clamp(-1, 1),
+            climb: (i8::from(climb) - i8::from(descend)).clamp(-1, 1),
+            hover_lock: s.hover_lock,
+        };
         s.keepalive += 1;
-        if s.last_sent == Some(s.pending) && s.keepalive < 10 {
-            return;
-        }
-        s.last_sent = Some(s.pending);
-        s.keepalive = 0;
-        game::encode_pilot_input(&ship_id, s.pending)
+        let send_input = if s.last_sent != Some(s.pending) || s.keepalive >= 10 {
+            s.last_sent = Some(s.pending);
+            s.keepalive = 0;
+            Some(game::encode_pilot_input(&ship_id, s.pending))
+        } else {
+            None
+        };
+        (send_input, actions)
     };
-    let _ = host.send_payload_to_server(&game::pilot_input_channel(), payload);
+
+    if let Some(payload) = input_payload {
+        let _ = host.send_payload_to_server(&game::pilot_input_channel(), payload);
+    }
+    for act in actions {
+        let _ = host.send_payload_to_server(&game::helm_action_channel(), act.to_payload());
+    }
 }

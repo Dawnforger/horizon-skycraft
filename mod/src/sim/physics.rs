@@ -195,7 +195,7 @@ where
             }
         }
         if stats.thruster_count > 0 && stats.vacuum_thrust > 0.0 {
-            let fe_cost = (stats.thruster_count as u64 * 25).max(1);
+            let fe_cost = stats.horiz_fe_per_tick.max(1);
             if state.energy_fe >= fe_cost {
                 state.energy_fe -= fe_cost;
                 energy_consumed_fe += fe_cost;
@@ -245,7 +245,7 @@ where
             || (gravity_scale > 0.05 && (effective_buoyancy < weight || input.hover_lock)));
     let mut rocket_lift = 0.0;
     if need_rocket_lift {
-        let v_cost = (stats.vertical_thruster_count as u64 * 12).max(1);
+        let v_cost = stats.vert_fe_per_tick.max(1);
         if state.energy_fe >= v_cost {
             state.energy_fe -= v_cost;
             energy_consumed_fe += v_cost;

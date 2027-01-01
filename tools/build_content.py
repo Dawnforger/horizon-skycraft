@@ -307,6 +307,102 @@ def make_wrench(x: int, y: int) -> tuple[int, int, int, int]:
     return CLEAR
 
 
+# Tier 2 Ion & Tier 3 Plasma palettes
+ION_DEEP = (26, 62, 168, 255)
+ION_MID = (76, 152, 255, 255)
+ION_CORE = (210, 240, 255, 255)
+PLASMA_DEEP = (118, 24, 156, 255)
+PLASMA_MID = (218, 76, 245, 255)
+PLASMA_CORE = (255, 238, 196, 255)
+REDSTONE_DARK = (146, 18, 20, 255)
+REDSTONE_BRIGHT = (255, 62, 46, 255)
+
+
+def make_ion_thruster_front(x: int, y: int) -> tuple[int, int, int, int]:
+    if x in (0, 15) or y in (0, 15):
+        return IRON_DARK
+    if x in (1, 14) or y in (1, 14):
+        return IRON_LIGHT
+    cx, cy = x - 7.5, y - 7.5
+    d2 = cx * cx + cy * cy
+    if d2 <= 3.5:
+        return ION_CORE
+    if d2 <= 10.5:
+        return ION_MID
+    if d2 <= 18.0:
+        return BRASS_DARK if (x + y) % 3 == 0 else IRON_DARK
+    if d2 <= 28.0:
+        return ION_DEEP if (x + y) % 2 == 0 else ION_MID
+    return IRON_DARK
+
+
+def make_ion_thruster_side(x: int, y: int) -> tuple[int, int, int, int]:
+    if x in (0, 15) or y in (0, 15):
+        return IRON_DARK
+    if x in (1, 14) or y in (1, 14):
+        return IRON_LIGHT
+    if y in (4, 5, 10, 11) and 2 <= x <= 13:
+        return ION_MID if x % 2 == 0 else ION_DEEP
+    if y in (7, 8) and 3 <= x <= 12:
+        return ION_CORE if 5 <= x <= 10 else ION_MID
+    if x in (2, 13) and y in (2, 13):
+        return BRASS_MID
+    return IRON_MID
+
+
+def make_plasma_thruster_front(x: int, y: int) -> tuple[int, int, int, int]:
+    if x in (0, 15) or y in (0, 15):
+        return BRASS_DARK
+    if x in (1, 14) or y in (1, 14):
+        return BRASS_BRIGHT if (x + y) % 2 == 0 else BRASS_MID
+    cx, cy = x - 7.5, y - 7.5
+    d2 = cx * cx + cy * cy
+    if d2 <= 4.5:
+        return PLASMA_CORE
+    if d2 <= 12.0:
+        return PLASMA_MID
+    if d2 <= 20.0:
+        return PLASMA_DEEP
+    if d2 <= 28.0:
+        return BRASS_BRIGHT if (x + y) % 4 == 0 else IRON_DARK
+    return IRON_DARK
+
+
+def make_plasma_thruster_side(x: int, y: int) -> tuple[int, int, int, int]:
+    if x in (0, 15) or y in (0, 15):
+        return BRASS_DARK
+    if x in (1, 14) or y in (1, 14):
+        return BRASS_MID
+    if y in (5, 6, 7, 8, 9, 10) and 3 <= x <= 12:
+        if y in (7, 8) and 5 <= x <= 10:
+            return PLASMA_CORE
+        return PLASMA_MID if (x + y) % 2 == 0 else PLASMA_DEEP
+    if x in (2, 13):
+        return BRASS_BRIGHT if y in (4, 11) else IRON_DARK
+    return IRON_MID
+
+
+def make_signal_link(x: int, y: int) -> tuple[int, int, int, int]:
+    # Brass-and-slate transmitter card with redstone crystal & antenna
+    if x in (7, 8) and 1 <= y <= 4:
+        return REDSTONE_BRIGHT if y == 1 else IRON_LIGHT
+    if x in (6, 9) and y == 2:
+        return REDSTONE_BRIGHT if x == 6 else REDSTONE_DARK
+    if 3 <= x <= 12 and 4 <= y <= 14:
+        if x in (3, 12) or y in (4, 14):
+            return BRASS_DARK
+        if x in (4, 11) or y in (5, 13):
+            return BRASS_BRIGHT if (x + y) % 4 == 0 else BRASS_MID
+        if 6 <= x <= 9 and 7 <= y <= 10:
+            if x in (7, 8) and y in (8, 9):
+                return REDSTONE_BRIGHT
+            return REDSTONE_DARK
+        if y == 12 and x in (6, 9):
+            return AETHER_CORE if x == 6 else AETHER_MID
+        return IRON_DARK
+    return CLEAR
+
+
 def emit_block_cube_bottom_top(name: str, top: str, side: str) -> None:
     write_json(
         ASSETS / "models" / "block" / f"{name}.json",
@@ -444,6 +540,10 @@ def main() -> None:
         "block/ship_propeller_side": px_grid(make_propeller_side),
         "block/aether_thruster_front": px_grid(make_thruster_front),
         "block/aether_thruster_side": px_grid(make_thruster_side),
+        "block/ion_thruster_front": px_grid(make_ion_thruster_front),
+        "block/ion_thruster_side": px_grid(make_ion_thruster_side),
+        "block/plasma_thruster_front": px_grid(make_plasma_thruster_front),
+        "block/plasma_thruster_side": px_grid(make_plasma_thruster_side),
         "block/aether_capacitor_side": px_grid(make_capacitor_side),
         "block/aether_capacitor_top": px_grid(make_capacitor_top),
         "block/rcs_gyro": px_grid(make_rcs_gyro),
@@ -453,6 +553,7 @@ def main() -> None:
         "block/ballast_tank": px_grid(make_ballast),
         "block/mooring_post": px_grid(make_mooring),
         "item/shipwright_wrench": px_grid(make_wrench),
+        "item/signal_link": px_grid(make_signal_link),
     }
     for rel, pix in textures.items():
         write_png(ASSETS / "textures" / f"{rel}.png", 16, pix)
@@ -462,6 +563,8 @@ def main() -> None:
     emit_block_cube_all("balloon_envelope", "balloon_envelope")
     emit_block_6way("ship_propeller", "ship_propeller_front", "ship_propeller_side")
     emit_block_6way("aether_thruster", "aether_thruster_front", "aether_thruster_side")
+    emit_block_6way("ion_thruster", "ion_thruster_front", "ion_thruster_side")
+    emit_block_6way("plasma_thruster", "plasma_thruster_front", "plasma_thruster_side")
     emit_block_cube_bottom_top("aether_capacitor", "aether_capacitor_top", "aether_capacitor_side")
     emit_block_cube_all("rcs_gyro", "rcs_gyro")
     emit_block_horizontal(
@@ -474,14 +577,19 @@ def main() -> None:
     emit_block_cube_all("ballast_tank", "ballast_tank")
     emit_block_cube_all("mooring_post", "mooring_post")
 
-    # Invisible internal anchor block (no item, empty model)
+    # Invisible internal anchor & redstone signal pulse blocks (no item, empty model)
     write_json(ASSETS / "models" / "block" / "ship_anchor.json", {"elements": []})
     write_json(
         ASSETS / "blockstates" / "ship_anchor.json",
         {"variants": {"": {"model": "skycraft:block/ship_anchor"}}},
     )
+    write_json(ASSETS / "models" / "block" / "signal_pulse.json", {"elements": []})
+    write_json(
+        ASSETS / "blockstates" / "signal_pulse.json",
+        {"variants": {"": {"model": "skycraft:block/signal_pulse"}}},
+    )
 
-    # Shipwright Wrench item
+    # Shipwright Wrench & Signal Link items
     write_json(
         ASSETS / "models" / "item" / "shipwright_wrench.json",
         {"parent": "minecraft:item/generated", "textures": {"layer0": "skycraft:item/shipwright_wrench"}},
@@ -489,6 +597,14 @@ def main() -> None:
     write_json(
         ASSETS / "items" / "shipwright_wrench.json",
         {"model": {"type": "minecraft:model", "model": "skycraft:item/shipwright_wrench"}},
+    )
+    write_json(
+        ASSETS / "models" / "item" / "signal_link.json",
+        {"parent": "minecraft:item/generated", "textures": {"layer0": "skycraft:item/signal_link"}},
+    )
+    write_json(
+        ASSETS / "items" / "signal_link.json",
+        {"model": {"type": "minecraft:model", "model": "skycraft:item/signal_link"}},
     )
 
     # 3. Atlas sources
@@ -507,12 +623,16 @@ def main() -> None:
             "block.skycraft.balloon_envelope": "Balloon Envelope",
             "block.skycraft.ship_propeller": "Ship Propeller",
             "block.skycraft.aether_thruster": "Aether Thruster",
+            "block.skycraft.ion_thruster": "Ion Thruster",
+            "block.skycraft.plasma_thruster": "Plasma Thruster",
             "block.skycraft.aether_capacitor": "Aether Capacitor",
             "block.skycraft.rcs_gyro": "RCS Gyro",
             "block.skycraft.steam_boiler": "Steam Boiler",
             "block.skycraft.ballast_tank": "Ballast Tank",
             "block.skycraft.mooring_post": "Mooring Post",
+            "block.skycraft.signal_pulse": "Signal Pulse",
             "item.skycraft.shipwright_wrench": "Shipwright Wrench",
+            "item.skycraft.signal_link": "Signal Link",
             "itemGroup.skycraft.main": "Horizon Skycraft",
         },
     )
@@ -523,6 +643,8 @@ def main() -> None:
         "balloon_envelope",
         "ship_propeller",
         "aether_thruster",
+        "ion_thruster",
+        "plasma_thruster",
         "aether_capacitor",
         "rcs_gyro",
         "steam_boiler",
@@ -562,6 +684,42 @@ def main() -> None:
             "R": "minecraft:redstone",
         },
         "skycraft:aether_thruster",
+    )
+    emit_shaped(
+        "ion_thruster",
+        ["ITI", "GEG", "IRI"],
+        {
+            "I": "minecraft:iron_block",
+            "T": "skycraft:aether_thruster",
+            "G": "minecraft:gold_ingot",
+            "E": "minecraft:ender_pearl",
+            "R": "minecraft:redstone_block",
+        },
+        "skycraft:ion_thruster",
+    )
+    emit_shaped(
+        "plasma_thruster",
+        ["NTN", "DSD", "CRC"],
+        {
+            "N": "minecraft:netherite_ingot",
+            "T": "skycraft:ion_thruster",
+            "D": "minecraft:diamond_block",
+            "S": "minecraft:nether_star",
+            "C": "skycraft:aether_capacitor",
+            "R": "minecraft:redstone_block",
+        },
+        "skycraft:plasma_thruster",
+    )
+    emit_shaped(
+        "signal_link",
+        [" R ", "GCG", " I "],
+        {
+            "R": "minecraft:redstone_torch",
+            "G": "minecraft:gold_ingot",
+            "C": "minecraft:copper_ingot",
+            "I": "minecraft:iron_ingot",
+        },
+        "skycraft:signal_link",
     )
     emit_shaped(
         "aether_capacitor",
@@ -617,6 +775,8 @@ def main() -> None:
             "replace": False,
             "values": [
                 "skycraft:aether_thruster",
+                "skycraft:ion_thruster",
+                "skycraft:plasma_thruster",
                 "skycraft:aether_capacitor",
                 "skycraft:rcs_gyro",
                 "skycraft:steam_boiler",
@@ -691,6 +851,34 @@ def main() -> None:
         },
     )
     write_json(
+        hblock / "ion_thruster.json",
+        {
+            "template": "minecraft:iron_block",
+            "item": True,
+            "properties": {"hardness": 4.5, "explosion_resistance": 10.0, "sounds": "minecraft:metal", "requires_tool": True, "light": 10},
+            "state_properties": {"facing": sixway},
+            "default_state": {"facing": "north"},
+        },
+    )
+    write_json(
+        hblock / "plasma_thruster.json",
+        {
+            "template": "minecraft:iron_block",
+            "item": True,
+            "properties": {"hardness": 6.0, "explosion_resistance": 16.0, "sounds": "minecraft:metal", "requires_tool": True, "light": 14},
+            "state_properties": {"facing": sixway},
+            "default_state": {"facing": "north"},
+        },
+    )
+    write_json(
+        hblock / "signal_pulse.json",
+        {
+            "template": "minecraft:air",
+            "item": False,
+            "properties": {"hardness": -1.0, "explosion_resistance": 3600000.0, "occludes": False, "replaceable": True},
+        },
+    )
+    write_json(
         hblock / "aether_capacitor.json",
         {
             "template": "minecraft:iron_block",
@@ -738,6 +926,10 @@ def main() -> None:
         {"template": "minecraft:copper_ingot", "max_stack_size": 1},
     )
     write_json(
+        hitem / "signal_link.json",
+        {"template": "minecraft:copper_ingot", "max_stack_size": 1},
+    )
+    write_json(
         htab / "main.json",
         {
             "title": "itemGroup.skycraft.main",
@@ -747,17 +939,20 @@ def main() -> None:
                 "skycraft:balloon_envelope",
                 "skycraft:ship_propeller",
                 "skycraft:aether_thruster",
+                "skycraft:ion_thruster",
+                "skycraft:plasma_thruster",
                 "skycraft:aether_capacitor",
                 "skycraft:rcs_gyro",
                 "skycraft:steam_boiler",
                 "skycraft:ballast_tank",
                 "skycraft:mooring_post",
                 "skycraft:shipwright_wrench",
+                "skycraft:signal_link",
             ],
         },
     )
 
-    print(f"OK: generated {len(textures)} textures, 10 blocks, 1 item, 10 recipes, 9 loot tables, Horizon declarations")
+    print(f"OK: generated {len(textures)} textures, 13 blocks, 2 items, 13 recipes, 11 loot tables, Horizon declarations")
 
 
 if __name__ == "__main__":

@@ -5,8 +5,8 @@ use crate::render;
 use crate::sim::persistence::VesselRecord;
 use crate::sim::physics::{self, FlightState, PilotInput, VesselPose};
 use crate::sim::vessel::{
-    self, CAPACITOR_FE, ID_ANCHOR, ID_CAPACITOR, ID_HELM, SampledBlock, THRUSTER_FE, VesselStats,
-    assemble_hull,
+    self, CAPACITOR_FE, ID_ANCHOR, ID_CAPACITOR, ID_HELM, ID_ION_THRUSTER, ID_PLASMA_THRUSTER,
+    SampledBlock, THRUSTER_FE, VesselStats, assemble_hull,
 };
 use crate::world_store::SkycraftState;
 use mod_api::{
@@ -471,20 +471,26 @@ pub fn launch_vessel(
     let pose = VesselPose::at_block(helm_pos, 0.0);
     let mut flight = FlightState::from_stats(f64::from(helm_pos[1]), &assembly.stats);
 
-    // Transfer stored energy and steam fuel from docked blocks into active FlightState.
+    // Transfer stored energy, steam fuel, and Helm Signal Links from docked blocks into FlightState.
     let mut total_fe = 0u64;
     let mut total_fuel = 0u64;
+    let mut captured_positions = std::collections::BTreeMap::new();
     for b in &assembly.blocks {
         let wp = [
             helm_pos[0] + b.local[0],
             helm_pos[1] + b.local[1],
             helm_pos[2] + b.local[2],
         ];
-        if b.block_id == ID_CAPACITOR || b.block_id == ID_THRUSTER {
+        captured_positions.insert(wp, b.local);
+        if vessel::block_energy_capacity(&b.block_id).is_some() {
             total_fe = total_fe.saturating_add(state.take_docked_energy(wp));
         } else if b.block_id == ID_BOILER {
             total_fuel = total_fuel.saturating_add(state.take_docked_fuel(wp));
         }
+    }
+    let mut links = state.take_docked_links(helm_pos);
+    for l in &mut links {
+        l.local_pos = captured_positions.get(&l.target_world).copied();
     }
     if total_fe == 0 && (assembly.stats.capacitor_count > 0 || assembly.stats.vertical_thruster_count > 0) {
         // Starter commissioning charge so freshly built starships can immediately test liftoff.
@@ -504,7 +510,7 @@ pub fn launch_vessel(
         format!("{owner_name}'s Airship")
     };
 
-    let record = VesselRecord::new(
+    let mut record = VesselRecord::new(
         ship_id.clone(),
         vessel_label,
         format!("{player_id:032x}"),
@@ -516,6 +522,7 @@ pub fn launch_vessel(
         true,
         assembly.blocks.clone(),
     );
+    record.signal_links = links;
 
     // Clear captured blocks safely before placing invisible anchor.
     let air_key = host
@@ -563,7 +570,7 @@ pub fn snap_dock_vessel(
         return Err("Level not loaded".to_owned());
     };
 
-    let (anchor_cell, mut pose, blocks, mut remaining_fe, mut remaining_fuel) = {
+    let (anchor_cell, mut pose, blocks, mut remaining_fe, mut remaining_fuel, mut signal_links) = {
         let map = lock(&state.vessels);
         let Some(v) = map.get(ship_id) else {
             return Err("Ship not found".to_owned());
@@ -574,6 +581,7 @@ pub fn snap_dock_vessel(
             v.record.blocks.clone(),
             v.record.flight.energy_fe,
             v.record.flight.fuel_ticks,
+            v.record.signal_links.clone(),
         )
     };
 
@@ -582,7 +590,7 @@ pub fn snap_dock_vessel(
         pose.pos = [f64::from(post[0]), f64::from(post[1] + 1), f64::from(post[2])];
     }
 
-    let (_qt, _origin, placements) = physics::compute_dock_placements(&pose, &blocks);
+    let (qt, dock_origin, placements) = physics::compute_dock_placements(&pose, &blocks);
 
     // Pre-flight check: verify every destination cell is safe, empty/replaceable, and permitted.
     for p in &placements {
@@ -620,7 +628,7 @@ pub fn snap_dock_vessel(
     }
 
     let mut capacitor_positions = Vec::new();
-    let mut thruster_positions = Vec::new();
+    let mut thruster_positions: Vec<([i32; 3], u64)> = Vec::new();
     let mut boiler_positions = Vec::new();
 
     for p in &placements {
@@ -656,21 +664,21 @@ pub fn snap_dock_vessel(
 
         if p.block_id == ID_CAPACITOR {
             capacitor_positions.push(p.world_pos);
-        } else if p.block_id == ID_THRUSTER {
-            thruster_positions.push(p.world_pos);
+        } else if let Some(spec) = vessel::thruster_spec(&p.block_id) {
+            thruster_positions.push((p.world_pos, spec.capacity_fe));
         } else if p.block_id == ID_BOILER {
             boiler_positions.push(p.world_pos);
         }
     }
 
-    // Write remaining FE back into docked capacitors first, then thrusters.
+    // Write remaining FE back into docked capacitors first, then tiered thrusters.
     for pos in capacitor_positions {
         let share = remaining_fe.min(CAPACITOR_FE);
         state.set_docked_energy(pos, share);
         remaining_fe -= share;
     }
-    for pos in thruster_positions {
-        let share = remaining_fe.min(THRUSTER_FE);
+    for (pos, cap) in thruster_positions {
+        let share = remaining_fe.min(cap);
         state.set_docked_energy(pos, share);
         remaining_fe -= share;
     }
@@ -684,6 +692,21 @@ pub fn snap_dock_vessel(
             state.set_docked_fuel(pos, share);
             remaining_fuel = remaining_fuel.saturating_sub(share);
         }
+    }
+    // Restore Helm Signal Links with rotated world coords for any onboard target blocks.
+    if !signal_links.is_empty() {
+        for l in &mut signal_links {
+            if let Some(lp) = l.local_pos {
+                let rot = physics::rotate_local_xz(lp, qt);
+                l.target_world = [
+                    dock_origin[0] + rot[0],
+                    dock_origin[1] + rot[1],
+                    dock_origin[2] + rot[2],
+                ];
+            }
+            l.active = false;
+        }
+        state.set_docked_links(dock_origin, signal_links);
     }
     state.save_docked_state();
 
@@ -764,7 +787,11 @@ pub fn interact_onboard_block(
         return;
     }
 
-    if block_id == ID_CAPACITOR || block_id == ID_THRUSTER {
+    if block_id == ID_CAPACITOR
+        || block_id == ID_THRUSTER
+        || block_id == ID_ION_THRUSTER
+        || block_id == ID_PLASMA_THRUSTER
+    {
         if let Some(gain) = hand_charge_gain(&held_item) {
             let (added, cur, cap) = {
                 let mut map = lock(&state.vessels);
@@ -836,6 +863,8 @@ pub fn snapshot_for_helm(
             cabin_sealed: r.stats.cabin_sealed,
             gyro_count: r.stats.gyro_count,
             capacitor_count: r.stats.capacitor_count,
+            max_thruster_tier: r.stats.max_thruster_tier,
+            signal_links: r.signal_links.clone(),
         };
     }
 
@@ -850,7 +879,7 @@ pub fn snapshot_for_helm(
                     helm_pos[1] + b.local[1],
                     helm_pos[2] + b.local[2],
                 ];
-                if b.block_id == ID_CAPACITOR || b.block_id == ID_THRUSTER {
+                if vessel::block_energy_capacity(&b.block_id).is_some() {
                     docked_fe = docked_fe.saturating_add(state.get_docked_energy(wp));
                 } else if b.block_id == ID_BOILER {
                     docked_fuel = docked_fuel.saturating_add(state.get_docked_fuel(wp));
@@ -889,6 +918,8 @@ pub fn snapshot_for_helm(
                 cabin_sealed: st.cabin_sealed,
                 gyro_count: st.gyro_count,
                 capacitor_count: st.capacitor_count,
+                max_thruster_tier: st.max_thruster_tier,
+                signal_links: state.get_docked_links(helm_pos),
             }
         }
         Err(e) => HelmSnapshot {

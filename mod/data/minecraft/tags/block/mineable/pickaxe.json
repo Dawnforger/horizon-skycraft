@@ -2,6 +2,8 @@
   "replace": false,
   "values": [
     "skycraft:aether_thruster",
+    "skycraft:ion_thruster",
+    "skycraft:plasma_thruster",
     "skycraft:aether_capacitor",
     "skycraft:rcs_gyro",
     "skycraft:steam_boiler",

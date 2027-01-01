@@ -1,6 +1,7 @@
 //! Thin Horizon SDK helpers shared by Skycraft glue modules.
 
 use crate::sim::physics::PilotInput;
+use crate::sim::vessel::{SignalLinkEntry, SignalMode};
 use mod_api::{PayloadBytes, PayloadId};
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -57,11 +58,13 @@ pub struct HelmSnapshot {
     pub cabin_sealed: bool,
     pub gyro_count: usize,
     pub capacitor_count: usize,
+    pub max_thruster_tier: u8,
+    pub signal_links: Vec<SignalLinkEntry>,
 }
 
 impl HelmSnapshot {
     pub fn to_payload(&self) -> PayloadBytes {
-        let mut s = String::with_capacity(320);
+        let mut s = String::with_capacity(420);
         let push = |out: &mut String, v: &str| {
             out.push_str(&v.len().to_string());
             out.push(':');
@@ -89,6 +92,8 @@ impl HelmSnapshot {
         push(&mut s, if self.cabin_sealed { "1" } else { "0" });
         push(&mut s, &self.gyro_count.to_string());
         push(&mut s, &self.capacitor_count.to_string());
+        push(&mut s, &self.max_thruster_tier.to_string());
+        push(&mut s, &encode_signal_links(&self.signal_links));
         PayloadBytes(s.into_bytes())
     }
 
@@ -116,6 +121,11 @@ impl HelmSnapshot {
         let cabin_sealed = fields.get(18).is_some_and(|v| *v == "1");
         let gyro_count = fields.get(19).and_then(|v| v.parse().ok()).unwrap_or(0);
         let capacitor_count = fields.get(20).and_then(|v| v.parse().ok()).unwrap_or(0);
+        let max_thruster_tier = fields.get(21).and_then(|v| v.parse().ok()).unwrap_or(0);
+        let signal_links = fields
+            .get(22)
+            .map(|raw| decode_signal_links(raw))
+            .unwrap_or_default();
         Some(Self {
             ship_id: fields[0].to_owned(),
             helm_pos,
@@ -138,19 +148,144 @@ impl HelmSnapshot {
             cabin_sealed,
             gyro_count,
             capacitor_count,
+            max_thruster_tier,
+            signal_links,
         })
     }
 }
 
-/// Actions sent from the custom Helm Dashboard or mid-flight raycast to the server.
+fn encode_signal_links(links: &[SignalLinkEntry]) -> String {
+    let mut out = String::new();
+    for (idx, l) in links.iter().enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        let clean_label = l.label.replace(['|', '\n'], " ");
+        let clean_bid = l.block_id.replace(['|', '\n'], "");
+        let clean_key = l.key.replace(['|', '\n'], "");
+        let local = l
+            .local_pos
+            .map_or_else(String::new, |p| format!("{},{},{}", p[0], p[1], p[2]));
+        out.push_str(&format!(
+            "{}|{},{},{}|{},{},{}|{}|{}|{}|{}|{}|{}",
+            l.slot,
+            l.target_world[0],
+            l.target_world[1],
+            l.target_world[2],
+            l.target_face[0],
+            l.target_face[1],
+            l.target_face[2],
+            local,
+            clean_bid,
+            clean_label,
+            clean_key,
+            l.mode.as_u8(),
+            u8::from(l.active),
+        ));
+    }
+    out
+}
+
+fn decode_signal_links(raw: &str) -> Vec<SignalLinkEntry> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        let p: Vec<&str> = line.split('|').collect();
+        if p.len() < 9 {
+            continue;
+        }
+        let Ok(slot) = p[0].parse::<u8>() else {
+            continue;
+        };
+        let Some(target_world) = parse_i3_csv(p[1]) else {
+            continue;
+        };
+        let target_face = parse_i3_csv(p[2]).unwrap_or([0, 1, 0]);
+        let local_pos = if p[3].is_empty() {
+            None
+        } else {
+            parse_i3_csv(p[3])
+        };
+        let block_id = p[4].to_owned();
+        let label = p[5].to_owned();
+        let key = p[6].to_owned();
+        let mode = SignalMode::from_u8(p[7].parse().unwrap_or(0));
+        let active = p[8] == "1";
+        out.push(SignalLinkEntry {
+            slot,
+            target_world,
+            target_face,
+            local_pos,
+            block_id,
+            label,
+            key,
+            mode,
+            active,
+        });
+    }
+    out
+}
+
+fn parse_i3_csv(s: &str) -> Option<[i32; 3]> {
+    let mut p = s.split(',');
+    Some([
+        p.next()?.parse().ok()?,
+        p.next()?.parse().ok()?,
+        p.next()?.parse().ok()?,
+    ])
+}
+
+/// Actions sent from the custom Helm Dashboard, pilot triggers, or mid-flight raycast to the server.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HelmAction {
-    Launch { helm_pos: [i32; 3] },
-    TogglePilot { ship_id: String },
-    ToggleHover { ship_id: String },
-    SnapDock { ship_id: String },
-    Refresh { helm_pos: [i32; 3], ship_id: String },
-    InteractOnboard { ship_id: String, local_pos: [i32; 3] },
+    Launch {
+        helm_pos: [i32; 3],
+    },
+    TogglePilot {
+        ship_id: String,
+    },
+    ToggleHover {
+        ship_id: String,
+    },
+    SnapDock {
+        ship_id: String,
+    },
+    Refresh {
+        helm_pos: [i32; 3],
+        ship_id: String,
+    },
+    InteractOnboard {
+        ship_id: String,
+        local_pos: [i32; 3],
+    },
+    InsertLink {
+        helm_pos: [i32; 3],
+        ship_id: String,
+        slot: u8,
+    },
+    RemoveLink {
+        helm_pos: [i32; 3],
+        ship_id: String,
+        slot: u8,
+    },
+    BindLinkKey {
+        helm_pos: [i32; 3],
+        ship_id: String,
+        slot: u8,
+        key: String,
+    },
+    ToggleLinkMode {
+        helm_pos: [i32; 3],
+        ship_id: String,
+        slot: u8,
+    },
+    TriggerLink {
+        helm_pos: [i32; 3],
+        ship_id: String,
+        slot: u8,
+    },
 }
 
 impl HelmAction {
@@ -166,13 +301,35 @@ impl HelmAction {
             Self::InteractOnboard { ship_id, local_pos } => {
                 format!("I,{ship_id},{},{},{}", local_pos[0], local_pos[1], local_pos[2])
             }
+            Self::InsertLink { helm_pos, ship_id, slot } => {
+                format!("S,{},{},{},{slot},{ship_id}", helm_pos[0], helm_pos[1], helm_pos[2])
+            }
+            Self::RemoveLink { helm_pos, ship_id, slot } => {
+                format!("U,{},{},{},{slot},{ship_id}", helm_pos[0], helm_pos[1], helm_pos[2])
+            }
+            Self::BindLinkKey { helm_pos, ship_id, slot, key } => {
+                format!(
+                    "K,{},{},{},{slot},{},{}",
+                    helm_pos[0],
+                    helm_pos[1],
+                    helm_pos[2],
+                    key.replace(',', ""),
+                    ship_id
+                )
+            }
+            Self::ToggleLinkMode { helm_pos, ship_id, slot } => {
+                format!("M,{},{},{},{slot},{ship_id}", helm_pos[0], helm_pos[1], helm_pos[2])
+            }
+            Self::TriggerLink { helm_pos, ship_id, slot } => {
+                format!("T,{},{},{},{slot},{ship_id}", helm_pos[0], helm_pos[1], helm_pos[2])
+            }
         };
         PayloadBytes(s.into_bytes())
     }
 
     pub fn from_payload(bytes: &[u8]) -> Option<Self> {
         let s = std::str::from_utf8(bytes).ok()?;
-        let mut p = s.splitn(5, ',');
+        let mut p = s.splitn(7, ',');
         match p.next()? {
             "L" => Some(Self::Launch {
                 helm_pos: [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?],
@@ -187,6 +344,32 @@ impl HelmAction {
             "I" => Some(Self::InteractOnboard {
                 ship_id: p.next()?.to_owned(),
                 local_pos: [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?],
+            }),
+            "S" => Some(Self::InsertLink {
+                helm_pos: [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?],
+                slot: p.next()?.parse().ok()?,
+                ship_id: p.next().unwrap_or("").to_owned(),
+            }),
+            "U" => Some(Self::RemoveLink {
+                helm_pos: [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?],
+                slot: p.next()?.parse().ok()?,
+                ship_id: p.next().unwrap_or("").to_owned(),
+            }),
+            "K" => Some(Self::BindLinkKey {
+                helm_pos: [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?],
+                slot: p.next()?.parse().ok()?,
+                key: p.next()?.to_owned(),
+                ship_id: p.next().unwrap_or("").to_owned(),
+            }),
+            "M" => Some(Self::ToggleLinkMode {
+                helm_pos: [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?],
+                slot: p.next()?.parse().ok()?,
+                ship_id: p.next().unwrap_or("").to_owned(),
+            }),
+            "T" => Some(Self::TriggerLink {
+                helm_pos: [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?],
+                slot: p.next()?.parse().ok()?,
+                ship_id: p.next().unwrap_or("").to_owned(),
             }),
             _ => None,
         }

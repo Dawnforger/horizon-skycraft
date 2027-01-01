@@ -1,14 +1,14 @@
 //! Compact deterministic binary codec for persisting vessels outside chunk NBT.
 
 use super::physics::{FlightState, VesselPose};
-use super::vessel::{VesselBlock, VesselStats, compute_stats};
+use super::vessel::{SignalLinkEntry, SignalMode, VesselBlock, VesselStats, compute_stats};
 use std::collections::BTreeMap;
 use std::io;
 
 const RECORD_MAGIC: [u8; 4] = *b"SHP1";
-const RECORD_VERSION: u16 = 1;
+const RECORD_VERSION: u16 = 2;
 
-/// Complete world-level persistent record of an active flying airship.
+/// Complete world-level persistent record of an active flying airship or starship.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VesselRecord {
     pub id: String,
@@ -22,6 +22,7 @@ pub struct VesselRecord {
     pub hover_lock: bool,
     pub blocks: Vec<VesselBlock>,
     pub stats: VesselStats,
+    pub signal_links: Vec<SignalLinkEntry>,
 }
 
 impl VesselRecord {
@@ -52,6 +53,7 @@ impl VesselRecord {
             hover_lock,
             blocks,
             stats,
+            signal_links: Vec::new(),
         }
     }
 
@@ -125,17 +127,37 @@ impl VesselRecord {
                 }
             }
         }
+
+        // v2 tail: slotted Signal Link entries.
+        put_u32(&mut out, self.signal_links.len() as u32);
+        for link in &self.signal_links {
+            out.push(link.slot);
+            put_i32_3(&mut out, link.target_world);
+            put_i32_3(&mut out, link.target_face);
+            match link.local_pos {
+                Some(lp) => {
+                    out.push(1);
+                    put_i32_3(&mut out, lp);
+                }
+                None => out.push(0),
+            }
+            put_str(&mut out, &link.block_id)?;
+            put_str(&mut out, &link.label)?;
+            put_str(&mut out, &link.key)?;
+            out.push(link.mode.as_u8());
+            out.push(u8::from(link.active));
+        }
         Ok(out)
     }
 
-    /// Decodes a vessel record from bytes produced by [`Self::encode`].
+    /// Decodes a vessel record from bytes produced by [`Self::encode`] (supports v1 and v2).
     pub fn decode(bytes: &[u8]) -> io::Result<Self> {
         let mut c = Cursor::new(bytes);
         if c.take_arr::<4>()? != RECORD_MAGIC {
             return Err(invalid("bad vessel magic"));
         }
         let ver = c.take_u16()?;
-        if ver != RECORD_VERSION {
+        if ver != 1 && ver != RECORD_VERSION {
             return Err(invalid("unsupported vessel record version"));
         }
 
@@ -226,7 +248,7 @@ impl VesselRecord {
             });
         }
 
-        Ok(Self::new(
+        let mut rec = Self::new(
             id,
             name,
             owner_uuid,
@@ -237,7 +259,43 @@ impl VesselRecord {
             flight,
             hover_lock,
             blocks,
-        ))
+        );
+
+        if ver >= 2 && c.pos < bytes.len() {
+            let link_len = c.take_u32()? as usize;
+            if link_len > 32 {
+                return Err(invalid("too many signal links"));
+            }
+            let mut links = Vec::with_capacity(link_len);
+            for _ in 0..link_len {
+                let slot = c.take_u8()?;
+                let target_world = c.take_i32_3()?;
+                let target_face = c.take_i32_3()?;
+                let local_pos = if c.take_u8()? != 0 {
+                    Some(c.take_i32_3()?)
+                } else {
+                    None
+                };
+                let block_id = c.take_str()?;
+                let label = c.take_str()?;
+                let key = c.take_str()?;
+                let mode = SignalMode::from_u8(c.take_u8()?);
+                let active = c.take_u8()? != 0;
+                links.push(SignalLinkEntry {
+                    slot,
+                    target_world,
+                    target_face,
+                    local_pos,
+                    block_id,
+                    label,
+                    key,
+                    mode,
+                    active,
+                });
+            }
+            rec.signal_links = links;
+        }
+        Ok(rec)
     }
 }
 

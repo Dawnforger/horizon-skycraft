@@ -4,11 +4,15 @@
   "block.skycraft.balloon_envelope": "Balloon Envelope",
   "block.skycraft.ship_propeller": "Ship Propeller",
   "block.skycraft.aether_thruster": "Aether Thruster",
+  "block.skycraft.ion_thruster": "Ion Thruster",
+  "block.skycraft.plasma_thruster": "Plasma Thruster",
   "block.skycraft.aether_capacitor": "Aether Capacitor",
   "block.skycraft.rcs_gyro": "RCS Gyro",
   "block.skycraft.steam_boiler": "Steam Boiler",
   "block.skycraft.ballast_tank": "Ballast Tank",
   "block.skycraft.mooring_post": "Mooring Post",
+  "block.skycraft.signal_pulse": "Signal Pulse",
   "item.skycraft.shipwright_wrench": "Shipwright Wrench",
+  "item.skycraft.signal_link": "Signal Link",
   "itemGroup.skycraft.main": "Horizon Skycraft"
 }

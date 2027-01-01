@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "skycraft:block/ion_thruster"
+  }
+}

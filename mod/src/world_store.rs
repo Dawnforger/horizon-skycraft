@@ -6,6 +6,7 @@
 use crate::game::lock;
 use crate::sim::persistence::VesselRecord;
 use crate::sim::physics::PilotInput;
+use crate::sim::vessel::{SignalLinkEntry, SignalMode};
 use crate::toolkit::append_store::{self, AppendLog};
 use mod_api::ServerHost;
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,7 +16,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 const STORE_EXT: &str = "bin";
 const DOCKED_MAGIC: [u8; 4] = *b"DKS1";
+const DOCKED_MAGIC_V2: [u8; 4] = *b"DKS2";
 const FLUSH_INTERVAL_TICKS: u64 = 20;
+
+/// Active invisible redstone pulse block entry tracked for safe expiration/cleanup.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActivePulse {
+    pub target_world: [i32; 3],
+    /// Tick when a Pulse-mode signal expires (`None` for Toggle-mode signals).
+    pub expires_at_tick: Option<u64>,
+}
 
 /// One active vessel kept in memory with its backing append-log file.
 pub struct ActiveVessel {
@@ -37,6 +47,8 @@ pub struct SkycraftState {
     pub mooring_posts: Mutex<BTreeSet<[i32; 3]>>,
     pub docked_energy: Mutex<BTreeMap<[i32; 3], u64>>,
     pub docked_fuel: Mutex<BTreeMap<[i32; 3], u64>>,
+    pub docked_links: Mutex<BTreeMap<[i32; 3], Vec<SignalLinkEntry>>>,
+    pub active_pulses: Mutex<BTreeMap<[i32; 3], ActivePulse>>,
     docked_log: Mutex<Option<AppendLog>>,
     docked_dirty: Mutex<bool>,
     pub loaded_world: Mutex<Option<PathBuf>>,
@@ -82,10 +94,11 @@ impl SkycraftState {
             && let Ok((log, frames)) = AppendLog::open_and_read(docked_path)
         {
             if let Some(last) = frames.last()
-                && let Some((energy, fuel)) = decode_docked_state(last)
+                && let Some((energy, fuel, links)) = decode_docked_state_v2(last)
             {
                 *lock(&self.docked_energy) = energy;
                 *lock(&self.docked_fuel) = fuel;
+                *lock(&self.docked_links) = links;
             }
             *lock(&self.docked_log) = Some(log);
             *lock(&self.docked_dirty) = false;
@@ -304,7 +317,34 @@ impl SkycraftState {
         taken
     }
 
-    /// Persists docked energy and fuel buffers to `world/skycraft/docked_state.bin` if dirty.
+    pub fn get_docked_links(&self, helm_pos: [i32; 3]) -> Vec<SignalLinkEntry> {
+        lock(&self.docked_links)
+            .get(&helm_pos)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub fn set_docked_links(&self, helm_pos: [i32; 3], links: Vec<SignalLinkEntry>) {
+        let mut map = lock(&self.docked_links);
+        if links.is_empty() {
+            if map.remove(&helm_pos).is_some() {
+                *lock(&self.docked_dirty) = true;
+            }
+        } else {
+            map.insert(helm_pos, links);
+            *lock(&self.docked_dirty) = true;
+        }
+    }
+
+    pub fn take_docked_links(&self, helm_pos: [i32; 3]) -> Vec<SignalLinkEntry> {
+        let taken = lock(&self.docked_links).remove(&helm_pos).unwrap_or_default();
+        if !taken.is_empty() {
+            *lock(&self.docked_dirty) = true;
+        }
+        taken
+    }
+
+    /// Persists docked energy, fuel, and helm signal links to `world/skycraft/docked_state.bin`.
     pub fn save_docked_state(&self) {
         let dirty = {
             let mut d = lock(&self.docked_dirty);
@@ -317,7 +357,8 @@ impl SkycraftState {
         }
         let energy = lock(&self.docked_energy).clone();
         let fuel = lock(&self.docked_fuel).clone();
-        let bytes = encode_docked_state(&energy, &fuel);
+        let links = lock(&self.docked_links).clone();
+        let bytes = encode_docked_state_v2(&energy, &fuel, &links);
         if let Some(log) = lock(&self.docked_log).as_mut() {
             let _ = log.append_snapshot(&bytes);
         }
@@ -347,13 +388,80 @@ pub fn encode_docked_state(
     out
 }
 
-type DockedMaps = (BTreeMap<[i32; 3], u64>, BTreeMap<[i32; 3], u64>);
+pub fn encode_docked_state_v2(
+    energy: &BTreeMap<[i32; 3], u64>,
+    fuel: &BTreeMap<[i32; 3], u64>,
+    links: &BTreeMap<[i32; 3], Vec<SignalLinkEntry>>,
+) -> Vec<u8> {
+    let mut out = encode_docked_state(energy, fuel);
+    out[..4].copy_from_slice(&DOCKED_MAGIC_V2);
+    out.extend_from_slice(&(links.len() as u32).to_le_bytes());
+    for (pos, list) in links {
+        for c in pos {
+            out.extend_from_slice(&c.to_le_bytes());
+        }
+        out.extend_from_slice(&(list.len() as u32).to_le_bytes());
+        for l in list {
+            out.push(l.slot);
+            for c in l.target_world {
+                out.extend_from_slice(&c.to_le_bytes());
+            }
+            for c in l.target_face {
+                out.extend_from_slice(&c.to_le_bytes());
+            }
+            match l.local_pos {
+                Some(lp) => {
+                    out.push(1);
+                    for c in lp {
+                        out.extend_from_slice(&c.to_le_bytes());
+                    }
+                }
+                None => out.push(0),
+            }
+            put_str_u32(&mut out, &l.block_id);
+            put_str_u32(&mut out, &l.label);
+            put_str_u32(&mut out, &l.key);
+            out.push(l.mode.as_u8());
+            out.push(u8::from(l.active));
+        }
+    }
+    out
+}
 
+fn put_str_u32(out: &mut Vec<u8>, s: &str) {
+    let b = s.as_bytes();
+    out.extend_from_slice(&(b.len() as u32).to_le_bytes());
+    out.extend_from_slice(b);
+}
+
+type DockedMaps = (BTreeMap<[i32; 3], u64>, BTreeMap<[i32; 3], u64>);
+type DockedLinksMap = BTreeMap<[i32; 3], Vec<SignalLinkEntry>>;
+type DockedStateV2 = (
+    BTreeMap<[i32; 3], u64>,
+    BTreeMap<[i32; 3], u64>,
+    DockedLinksMap,
+);
+
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn decode_docked_state(bytes: &[u8]) -> Option<DockedMaps> {
-    if bytes.len() < 8 || bytes[..4] != DOCKED_MAGIC {
+    let (e, f, _) = decode_docked_state_v2(bytes)?;
+    Some((e, f))
+}
+
+pub fn decode_docked_state_v2(bytes: &[u8]) -> Option<DockedStateV2> {
+    if bytes.len() < 8 {
+        return None;
+    }
+    let is_v2 = bytes[..4] == DOCKED_MAGIC_V2;
+    if !is_v2 && bytes[..4] != DOCKED_MAGIC {
         return None;
     }
     let mut idx = 4usize;
+    let read_u8 = |b: &[u8], i: &mut usize| -> Option<u8> {
+        let v = *b.get(*i)?;
+        *i += 1;
+        Some(v)
+    };
     let read_u32 = |b: &[u8], i: &mut usize| -> Option<u32> {
         let end = i.checked_add(4)?;
         let arr: [u8; 4] = b.get(*i..end)?.try_into().ok()?;
@@ -371,6 +479,13 @@ pub fn decode_docked_state(bytes: &[u8]) -> Option<DockedMaps> {
         let arr: [u8; 8] = b.get(*i..end)?.try_into().ok()?;
         *i = end;
         Some(u64::from_le_bytes(arr))
+    };
+    let read_str = |b: &[u8], i: &mut usize| -> Option<String> {
+        let len = read_u32(b, i)? as usize;
+        let end = i.checked_add(len)?;
+        let slice = b.get(*i..end)?;
+        *i = end;
+        String::from_utf8(slice.to_vec()).ok()
     };
 
     let mut energy = BTreeMap::new();
@@ -400,5 +515,64 @@ pub fn decode_docked_state(bytes: &[u8]) -> Option<DockedMaps> {
         ];
         fuel.insert(pos, read_u64(bytes, &mut idx)?);
     }
-    Some((energy, fuel))
+
+    let mut links = BTreeMap::new();
+    if is_v2 && idx < bytes.len() {
+        let h_count = read_u32(bytes, &mut idx)? as usize;
+        if h_count > 65_536 {
+            return None;
+        }
+        for _ in 0..h_count {
+            let helm_pos = [
+                read_i32(bytes, &mut idx)?,
+                read_i32(bytes, &mut idx)?,
+                read_i32(bytes, &mut idx)?,
+            ];
+            let l_count = read_u32(bytes, &mut idx)? as usize;
+            if l_count > 32 {
+                return None;
+            }
+            let mut list = Vec::with_capacity(l_count);
+            for _ in 0..l_count {
+                let slot = read_u8(bytes, &mut idx)?;
+                let target_world = [
+                    read_i32(bytes, &mut idx)?,
+                    read_i32(bytes, &mut idx)?,
+                    read_i32(bytes, &mut idx)?,
+                ];
+                let target_face = [
+                    read_i32(bytes, &mut idx)?,
+                    read_i32(bytes, &mut idx)?,
+                    read_i32(bytes, &mut idx)?,
+                ];
+                let local_pos = if read_u8(bytes, &mut idx)? != 0 {
+                    Some([
+                        read_i32(bytes, &mut idx)?,
+                        read_i32(bytes, &mut idx)?,
+                        read_i32(bytes, &mut idx)?,
+                    ])
+                } else {
+                    None
+                };
+                let block_id = read_str(bytes, &mut idx)?;
+                let label = read_str(bytes, &mut idx)?;
+                let key = read_str(bytes, &mut idx)?;
+                let mode = SignalMode::from_u8(read_u8(bytes, &mut idx)?);
+                let active = read_u8(bytes, &mut idx)? != 0;
+                list.push(SignalLinkEntry {
+                    slot,
+                    target_world,
+                    target_face,
+                    local_pos,
+                    block_id,
+                    label,
+                    key,
+                    mode,
+                    active,
+                });
+            }
+            links.insert(helm_pos, list);
+        }
+    }
+    Some((energy, fuel, links))
 }

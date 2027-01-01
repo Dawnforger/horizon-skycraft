@@ -1066,4 +1066,98 @@ mod tests {
         }
         assert!(flight.vel[1].abs() < 0.01, "expected vertical damping in space, got {}", flight.vel[1]);
     }
+
+    // --- Slice 3: Tiered FE Thrusters & Signal Links tests ---
+
+    #[test]
+    fn tiered_thrusters_scale_capacity_thrust_and_tier() {
+        let t1 = vessel::compute_stats(&[
+            vblk([0, 0, 0], vessel::ID_HELM, Some("north")),
+            vblk([0, 0, -1], vessel::ID_THRUSTER, Some("south")),
+        ]);
+        let t2 = vessel::compute_stats(&[
+            vblk([0, 0, 0], vessel::ID_HELM, Some("north")),
+            vblk([0, 0, -1], vessel::ID_ION_THRUSTER, Some("south")),
+        ]);
+        let t3 = vessel::compute_stats(&[
+            vblk([0, 0, 0], vessel::ID_HELM, Some("north")),
+            vblk([0, 0, -1], vessel::ID_PLASMA_THRUSTER, Some("south")),
+        ]);
+
+        assert_eq!(t1.max_thruster_tier, 1);
+        assert_eq!(t2.max_thruster_tier, 2);
+        assert_eq!(t3.max_thruster_tier, 3);
+        assert!(t1.energy_capacity_fe < t2.energy_capacity_fe);
+        assert!(t2.energy_capacity_fe < t3.energy_capacity_fe);
+        assert_eq!(t3.energy_capacity_fe, 1_000_000);
+        assert!(t1.vacuum_thrust < t2.vacuum_thrust);
+        assert!(t2.vacuum_thrust < t3.vacuum_thrust);
+    }
+
+    #[test]
+    fn ion_thruster_is_more_fe_efficient_than_aether_thruster_in_space() {
+        let aether = vec![
+            vblk([0, 0, 0], vessel::ID_HELM, Some("north")),
+            vblk([0, 0, -1], vessel::ID_THRUSTER, Some("south")),
+        ];
+        let ion = vec![
+            vblk([0, 0, 0], vessel::ID_HELM, Some("north")),
+            vblk([0, 0, -1], vessel::ID_ION_THRUSTER, Some("south")),
+        ];
+        let s_a = vessel::compute_stats(&aether);
+        let s_i = vessel::compute_stats(&ion);
+
+        let mut p_a = VesselPose::at_block([0, 310, 0], 0.0);
+        let mut f_a = FlightState::from_stats(310.0, &s_a);
+        f_a.energy_fe = 50_000;
+        let mut p_i = VesselPose::at_block([0, 310, 0], 0.0);
+        let mut f_i = FlightState::from_stats(310.0, &s_i);
+        f_i.energy_fe = 50_000;
+
+        let burn = PilotInput { throttle: 1, yaw: 0, climb: 0, hover_lock: true };
+        for _ in 0..40 {
+            physics::step_flight(&mut p_a, &mut f_a, &s_a, burn, |_, _| false);
+            physics::step_flight(&mut p_i, &mut f_i, &s_i, burn, |_, _| false);
+        }
+        let fe_a = 50_000 - f_a.energy_fe;
+        let fe_i = 50_000 - f_i.energy_fe;
+        assert!(fe_i < fe_a, "ion should consume less FE/tick than tier 1 (ion={fe_i}, aether={fe_a})");
+        assert!(p_i.pos[2] > p_a.pos[2], "ion should travel farther in space");
+    }
+
+    #[test]
+    fn vessel_record_v2_roundtrips_signal_links() {
+        let mut rec = VesselRecord::new(
+            "link-ship".to_owned(),
+            "Lumen Cruiser".to_owned(),
+            "u".to_owned(),
+            "Dawnforger".to_owned(),
+            "minecraft:overworld".to_owned(),
+            [0, 120, 0],
+            VesselPose::at_block([0, 120, 0], 0.0),
+            FlightState::new(120.0, 1),
+            true,
+            rocket_ship_blocks(),
+        );
+        rec.signal_links.push(vessel::SignalLinkEntry {
+            slot: 2,
+            target_world: [10, 122, -5],
+            target_face: [0, 1, 0],
+            local_pos: Some([1, 2, -1]),
+            block_id: "lumenlance:emitter".to_owned(),
+            label: "Emitter".to_owned(),
+            key: "key.keyboard.r".to_owned(),
+            mode: vessel::SignalMode::Toggle,
+            active: true,
+        });
+        let encoded = rec.encode().unwrap();
+        let decoded = VesselRecord::decode(&encoded).unwrap();
+        assert_eq!(decoded.signal_links, rec.signal_links);
+    }
+
+    #[test]
+    fn signal_pulse_block_is_uncapturable_and_replaceable_for_dock() {
+        assert!(vessel::is_uncapturable(vessel::ID_SIGNAL_PULSE));
+        assert!(vessel::is_replaceable_for_dock(vessel::ID_SIGNAL_PULSE));
+    }
 }

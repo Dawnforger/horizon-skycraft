@@ -10,8 +10,10 @@
 mod blocks;
 mod game;
 mod helm_ui;
+mod keybinds;
 mod pilot;
 mod render;
+mod signal;
 mod sim;
 mod solid;
 mod toolkit;
@@ -20,12 +22,13 @@ mod world_store;
 use game::{HelmAction, HelmSnapshot, MOD_ID, lock};
 use mod_api::{
     ClientHost, ClientTickPostEvent, Command, ENERGY, Flow, Hand, Hooks, HostSide,
-    IPayloadContext, IPayloadHandler, InteractionAttempt, InteractionKey,
-    InteractionKeyMappingTriggeredEvent, LevelTickPostEvent, MovementInputV2Event, PayloadBytes,
-    PayloadHandleError, PlayerTickPostEvent, PlayerTickPreEvent, RegisterCommandsEvent, Registrar,
-    RegistrationContext, RenderGuiPostEvent, RunModCommandEvent, ScreenKeyPressedPreEvent,
-    ScreenMouseButtonPressedPreEvent, ScreenRenderPostEvent, ServerHost, Text, WorldSavedEvent,
-    horizon_mod,
+    IPayloadContext, IPayloadHandler, InputKeyEvent, InteractionAttempt, InteractionKey,
+    InteractionKeyMappingTriggeredEvent, InteractionResult, LevelTickPostEvent,
+    MovementInputV2Event, PayloadBytes, PayloadHandleError, PlayerTickPostEvent,
+    PlayerTickPreEvent, RegisterCommandsEvent, Registrar, RegistrationContext, RenderGuiPostEvent,
+    RightClickBlockEvent, RunModCommandEvent, ScreenKeyPressedPreEvent,
+    ScreenMouseButtonPressedPreEvent, ScreenRenderPostEvent, ServerHost, Text, TriState,
+    WorldSavedEvent, horizon_mod,
 };
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -56,6 +59,12 @@ impl IPayloadHandler for HelmSyncClient {
             .client_host()
             .map_err(|e| PayloadHandleError::Failed(format!("{e:?}")))?;
         if let Some(snap) = HelmSnapshot::from_payload(&bytes.0) {
+            let link_keys: Vec<(u8, String)> = snap
+                .signal_links
+                .iter()
+                .map(|l| (l.slot, keybinds::normalize_key_name(&l.key)))
+                .collect();
+            pilot::set_link_keys(link_keys);
             if snap.piloting && !snap.ship_id.is_empty() {
                 pilot::set_piloting(Some(snap.ship_id.clone()), snap.hover_lock);
             } else {
@@ -190,6 +199,21 @@ impl IPayloadHandler for HelmActionServer {
             HelmAction::InteractOnboard { ship_id, local_pos } => {
                 blocks::interact_onboard_block(&self.0, host, player_id, &ship_id, local_pos);
             }
+            HelmAction::InsertLink { helm_pos, ship_id, slot } => {
+                signal::insert_link(&self.0, host, player_id, helm_pos, &ship_id, slot);
+            }
+            HelmAction::RemoveLink { helm_pos, ship_id, slot } => {
+                signal::remove_link(&self.0, host, player_id, helm_pos, &ship_id, slot);
+            }
+            HelmAction::BindLinkKey { helm_pos, ship_id, slot, key } => {
+                signal::bind_link_key(&self.0, host, player_id, helm_pos, &ship_id, slot, &key);
+            }
+            HelmAction::ToggleLinkMode { helm_pos, ship_id, slot } => {
+                signal::toggle_link_mode(&self.0, host, player_id, helm_pos, &ship_id, slot);
+            }
+            HelmAction::TriggerLink { helm_pos, ship_id, slot } => {
+                signal::trigger_link(&self.0, host, player_id, helm_pos, &ship_id, slot);
+            }
         }
         Ok(())
     }
@@ -295,6 +319,40 @@ impl Hooks for SkycraftMod {
             }
         });
 
+        let ion_be = r
+            .block_entity_type("skycraft:ion_thruster")
+            .blocks(&[sim::vessel::ID_ION_THRUSTER])
+            .build();
+        let s_ion = s.clone();
+        r.block_entity_capability(&ENERGY, &ion_be, move |_, at| {
+            if blocks::is_energy_side(at.side) {
+                Some(Box::new(blocks::ThrusterEnergyHandler {
+                    state: s_ion.clone(),
+                    pos: at.pos,
+                    capacity: sim::vessel::SPEC_ION_THRUSTER.capacity_fe as u32,
+                }))
+            } else {
+                None
+            }
+        });
+
+        let plasma_be = r
+            .block_entity_type("skycraft:plasma_thruster")
+            .blocks(&[sim::vessel::ID_PLASMA_THRUSTER])
+            .build();
+        let s_plasma = s.clone();
+        r.block_entity_capability(&ENERGY, &plasma_be, move |_, at| {
+            if blocks::is_energy_side(at.side) {
+                Some(Box::new(blocks::ThrusterEnergyHandler {
+                    state: s_plasma.clone(),
+                    pos: at.pos,
+                    capacity: sim::vessel::SPEC_PLASMA_THRUSTER.capacity_fe as u32,
+                }))
+            } else {
+                None
+            }
+        });
+
         let capacitor_be = r
             .block_entity_type("skycraft:aether_capacitor")
             .blocks(&[sim::vessel::ID_CAPACITOR])
@@ -329,6 +387,26 @@ impl Hooks for SkycraftMod {
             },
         );
 
+        let ion_key = r.block_key(sim::vessel::ID_ION_THRUSTER);
+        r.block_part(
+            ion_key,
+            blocks::AetherPowerPart {
+                state: s.clone(),
+                capacity: sim::vessel::SPEC_ION_THRUSTER.capacity_fe,
+                label: "Ion Thruster",
+            },
+        );
+
+        let plasma_key = r.block_key(sim::vessel::ID_PLASMA_THRUSTER);
+        r.block_part(
+            plasma_key,
+            blocks::AetherPowerPart {
+                state: s.clone(),
+                capacity: sim::vessel::SPEC_PLASMA_THRUSTER.capacity_fe,
+                label: "Plasma Thruster",
+            },
+        );
+
         let capacitor_key = r.block_key(sim::vessel::ID_CAPACITOR);
         r.block_part(
             capacitor_key,
@@ -339,6 +417,12 @@ impl Hooks for SkycraftMod {
             },
         );
 
+        let pulse_key = r.block_key(sim::vessel::ID_SIGNAL_PULSE);
+        r.block_part(pulse_key, signal::SignalPulseBlockPart);
+
+        let link_item = r.item_key(sim::vessel::ITEM_SIGNAL_LINK);
+        r.item_part(link_item, signal::SignalLinkItemPart);
+
         let mooring_key = r.block_key(sim::vessel::ID_MOORING);
         r.block_part(mooring_key, blocks::MooringPostPart(s));
     }
@@ -348,8 +432,42 @@ impl Hooks for SkycraftMod {
             self.state.server_tick.fetch_add(1, Ordering::Relaxed);
             self.state.flush_dirty();
             self.state.save_docked_state();
+            signal::tick_active_pulses(&self.state, server, event.level);
             solid::server_level_tick(&self.state, server, event.level);
         }
+    }
+
+    fn right_click_block(&self, host: HostSide, event: &mut RightClickBlockEvent<'_>) -> Flow {
+        let HostSide::Server(server) = host else {
+            return Flow::Continue;
+        };
+        if event.click.hand != Hand::Main {
+            return Flow::Continue;
+        }
+        let Some(stack) = event.click.stack else {
+            return Flow::Continue;
+        };
+        if stack.item().id(server) != sim::vessel::ITEM_SIGNAL_LINK {
+            return Flow::Continue;
+        }
+        let Some(player) = server.player(event.click.player) else {
+            return Flow::Continue;
+        };
+        if player.entity().is_shift_key_down(server) != Some(true) {
+            return Flow::Continue;
+        }
+        let face = event.click.hit.face;
+        if signal::bind_held_link(server, event.click.player, event.click.pos, face) {
+            *event.use_block = TriState::False;
+            *event.use_item = TriState::False;
+            *event.cancellation_result = InteractionResult::Success;
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
+    fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
+        pilot::on_input_key(host, event);
     }
 
     fn player_tick_pre(&self, host: HostSide, _event: &mut PlayerTickPreEvent) {
@@ -418,6 +536,8 @@ impl Hooks for SkycraftMod {
                 | sim::vessel::ID_BOILER
                 | sim::vessel::ID_CAPACITOR
                 | sim::vessel::ID_THRUSTER
+                | sim::vessel::ID_ION_THRUSTER
+                | sim::vessel::ID_PLASMA_THRUSTER
         ) {
             let act = HelmAction::InteractOnboard { ship_id, local_pos };
             let _ = host.send_payload_to_server(&game::helm_action_channel(), act.to_payload());
@@ -463,9 +583,9 @@ impl Hooks for SkycraftMod {
     ) -> Flow {
         if event.screen.id == "mod"
             && host.mod_screen() == Some(MOD_ID)
-            && event.key == "escape"
+            && helm_ui::handle_key(host, event.key)
         {
-            helm_ui::clear();
+            return Flow::Cancel;
         }
         Flow::Continue
     }
@@ -495,6 +615,17 @@ mod payload_tests {
 
     #[test]
     fn helm_snapshot_and_action_payload_roundtrip() {
+        let link = sim::vessel::SignalLinkEntry {
+            slot: 0,
+            target_world: [12, 82, -18],
+            target_face: [0, 1, 0],
+            local_pos: Some([2, 2, 2]),
+            block_id: "lumenlance:emitter".to_owned(),
+            label: "Emitter".to_owned(),
+            key: "key.keyboard.r".to_owned(),
+            mode: sim::vessel::SignalMode::Toggle,
+            active: true,
+        };
         let snap = HelmSnapshot {
             ship_id: "ship-1-0001".to_owned(),
             helm_pos: [10, 80, -20],
@@ -504,12 +635,12 @@ mod payload_tests {
             block_count: 14,
             mass: 22.5,
             lift_capacity: 24.0,
-            forward_thrust: 28.0,
+            forward_thrust: 40.0,
             speed: 0.42,
             altitude: 96.5,
             fuel_ticks: 900,
-            energy_fe: 12_500,
-            energy_cap_fe: 300_000,
+            energy_fe: 125_000,
+            energy_cap_fe: 500_000,
             can_fly: true,
             message: "Spaceship Ready (TWR 1.24, Cabin SEALED)".to_owned(),
             vertical_twr: 1.244,
@@ -517,24 +648,70 @@ mod payload_tests {
             cabin_sealed: true,
             gyro_count: 2,
             capacitor_count: 1,
+            max_thruster_tier: 2,
+            signal_links: vec![link],
         };
         let encoded = snap.to_payload();
         let decoded = HelmSnapshot::from_payload(&encoded.0).unwrap();
         assert_eq!(decoded, snap);
 
-        let act = HelmAction::Launch {
-            helm_pos: [10, 80, -20],
-        };
-        assert_eq!(HelmAction::from_payload(&act.to_payload().0), Some(act));
+        for act in [
+            HelmAction::Launch { helm_pos: [10, 80, -20] },
+            HelmAction::InteractOnboard { ship_id: "ship-1-0001".to_owned(), local_pos: [1, 0, -2] },
+            HelmAction::InsertLink { helm_pos: [1, 2, 3], ship_id: "ship-1".to_owned(), slot: 2 },
+            HelmAction::RemoveLink { helm_pos: [1, 2, 3], ship_id: String::new(), slot: 2 },
+            HelmAction::BindLinkKey {
+                helm_pos: [1, 2, 3],
+                ship_id: "ship-1".to_owned(),
+                slot: 0,
+                key: "key.keyboard.r".to_owned(),
+            },
+            HelmAction::ToggleLinkMode { helm_pos: [1, 2, 3], ship_id: String::new(), slot: 1 },
+            HelmAction::TriggerLink { helm_pos: [1, 2, 3], ship_id: "ship-1".to_owned(), slot: 0 },
+        ] {
+            assert_eq!(HelmAction::from_payload(&act.to_payload().0), Some(act));
+        }
+    }
 
-        let onboard = HelmAction::InteractOnboard {
-            ship_id: "ship-1-0001".to_owned(),
-            local_pos: [1, 0, -2],
-        };
-        assert_eq!(
-            HelmAction::from_payload(&onboard.to_payload().0),
-            Some(onboard)
+    #[test]
+    fn keybinds_encode_decode_and_normalize() {
+        assert_eq!(keybinds::normalize_key_name("W"), "key.keyboard.w");
+        assert_eq!(keybinds::normalize_key_name("left shift"), "key.keyboard.left.shift");
+        assert_eq!(keybinds::short_key_label("key.keyboard.left.shift"), "LSHF");
+        assert_eq!(keybinds::short_key_label("key.keyboard.space"), "SPC");
+        let mut b = keybinds::KeyBindings::default();
+        b.set(keybinds::FlightControl::Forward, "I".to_owned());
+        b.set(keybinds::FlightControl::HoverToggle, "G".to_owned());
+        let decoded = keybinds::KeyBindings::decode(&b.encode());
+        assert_eq!(decoded, b);
+    }
+
+    #[test]
+    fn docked_state_v2_preserves_signal_links() {
+        let mut energy = std::collections::BTreeMap::new();
+        energy.insert([10, 80, -4], 250_000u64);
+        let mut fuel = std::collections::BTreeMap::new();
+        fuel.insert([9, 80, -4], 1600u64);
+        let mut links = std::collections::BTreeMap::new();
+        links.insert(
+            [10, 81, -4],
+            vec![sim::vessel::SignalLinkEntry {
+                slot: 0,
+                target_world: [12, 82, -4],
+                target_face: [0, 1, 0],
+                local_pos: None,
+                block_id: "lumenlance:emitter".to_owned(),
+                label: "Emitter".to_owned(),
+                key: "key.keyboard.f".to_owned(),
+                mode: sim::vessel::SignalMode::Pulse,
+                active: false,
+            }],
         );
+        let bytes = world_store::encode_docked_state_v2(&energy, &fuel, &links);
+        let (de, df, dl) = world_store::decode_docked_state_v2(&bytes).unwrap();
+        assert_eq!(de, energy);
+        assert_eq!(df, fuel);
+        assert_eq!(dl, links);
     }
 
     #[test]

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " R ",
+    "GCG",
+    " I "
+  ],
+  "key": {
+    "R": "minecraft:redstone_torch",
+    "G": "minecraft:gold_ingot",
+    "C": "minecraft:copper_ingot",
+    "I": "minecraft:iron_ingot"
+  },
+  "result": {
+    "id": "skycraft:signal_link",
+    "count": 1
+  }
+}

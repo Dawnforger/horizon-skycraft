@@ -26,7 +26,23 @@
     },
     {
       "type": "minecraft:single",
+      "resource": "skycraft:block/ion_thruster_front"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ion_thruster_side"
+    },
+    {
+      "type": "minecraft:single",
       "resource": "skycraft:block/mooring_post"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/plasma_thruster_front"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/plasma_thruster_side"
     },
     {
       "type": "minecraft:single",
@@ -67,6 +83,10 @@
     {
       "type": "minecraft:single",
       "resource": "skycraft:item/shipwright_wrench"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:item/signal_link"
     }
   ]
 }

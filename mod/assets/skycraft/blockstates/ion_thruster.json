@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=up": {
+      "model": "skycraft:block/ion_thruster"
+    },
+    "facing=down": {
+      "model": "skycraft:block/ion_thruster",
+      "x": 180
+    },
+    "facing=north": {
+      "model": "skycraft:block/ion_thruster",
+      "x": 90
+    },
+    "facing=south": {
+      "model": "skycraft:block/ion_thruster",
+      "x": 90,
+      "y": 180
+    },
+    "facing=east": {
+      "model": "skycraft:block/ion_thruster",
+      "x": 90,
+      "y": 90
+    },
+    "facing=west": {
+      "model": "skycraft:block/ion_thruster",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

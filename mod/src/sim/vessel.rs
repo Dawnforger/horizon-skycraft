@@ -10,11 +10,18 @@ pub const ID_ANCHOR: &str = "skycraft:ship_anchor";
 pub const ID_BALLOON: &str = "skycraft:balloon_envelope";
 pub const ID_PROPELLER: &str = "skycraft:ship_propeller";
 pub const ID_THRUSTER: &str = "skycraft:aether_thruster";
+pub const ID_ION_THRUSTER: &str = "skycraft:ion_thruster";
+pub const ID_PLASMA_THRUSTER: &str = "skycraft:plasma_thruster";
 pub const ID_CAPACITOR: &str = "skycraft:aether_capacitor";
 pub const ID_GYRO: &str = "skycraft:rcs_gyro";
 pub const ID_BOILER: &str = "skycraft:steam_boiler";
 pub const ID_BALLAST: &str = "skycraft:ballast_tank";
 pub const ID_MOORING: &str = "skycraft:mooring_post";
+pub const ID_SIGNAL_PULSE: &str = "skycraft:signal_pulse";
+pub const ITEM_SIGNAL_LINK: &str = "skycraft:signal_link";
+
+/// Number of programmable Signal Link trigger slots on each Ship Helm.
+pub const MAX_SIGNAL_LINKS: usize = 6;
 
 /// Altitude where atmosphere starts thinning out (full 100% density below this).
 pub const ATMO_FULL_Y: f64 = 160.0;
@@ -23,16 +30,133 @@ pub const THIN_ATMO_Y: f64 = 240.0;
 /// Karman line: zero atmospheric density and microgravity above this altitude.
 pub const KARMAN_Y: f64 = 280.0;
 
-/// Vertical lift thrust provided by one downward-facing `skycraft:aether_thruster`.
-pub const THRUSTER_VERTICAL_LIFT: f64 = 28.0;
-/// Horizontal vacuum thrust provided by one `skycraft:aether_thruster`.
-pub const THRUSTER_FORWARD_THRUST: f64 = 22.0;
+/// Tiered FE thruster specifications (Tier 1 Aether, Tier 2 Ion, Tier 3 Plasma).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ThrusterSpec {
+    pub tier: u8,
+    pub capacity_fe: u64,
+    pub forward_thrust: f64,
+    pub vertical_lift: f64,
+    pub horiz_fe_per_tick: u64,
+    pub vert_fe_per_tick: u64,
+}
+
+pub const SPEC_AETHER_THRUSTER: ThrusterSpec = ThrusterSpec {
+    tier: 1,
+    capacity_fe: 50_000,
+    forward_thrust: 22.0,
+    vertical_lift: 28.0,
+    horiz_fe_per_tick: 25,
+    vert_fe_per_tick: 12,
+};
+
+pub const SPEC_ION_THRUSTER: ThrusterSpec = ThrusterSpec {
+    tier: 2,
+    capacity_fe: 250_000,
+    forward_thrust: 40.0,
+    vertical_lift: 46.0,
+    horiz_fe_per_tick: 15,
+    vert_fe_per_tick: 8,
+};
+
+pub const SPEC_PLASMA_THRUSTER: ThrusterSpec = ThrusterSpec {
+    tier: 3,
+    capacity_fe: 1_000_000,
+    forward_thrust: 78.0,
+    vertical_lift: 95.0,
+    horiz_fe_per_tick: 60,
+    vert_fe_per_tick: 30,
+};
+
+/// Returns the FE thruster specification for a block ID, if it is a thruster.
+pub fn thruster_spec(block_id: &str) -> Option<ThrusterSpec> {
+    match block_id {
+        ID_THRUSTER => Some(SPEC_AETHER_THRUSTER),
+        ID_ION_THRUSTER => Some(SPEC_ION_THRUSTER),
+        ID_PLASMA_THRUSTER => Some(SPEC_PLASMA_THRUSTER),
+        _ => None,
+    }
+}
+
+/// Returns the FE storage capacity of any ship energy block (thrusters or capacitors).
+pub fn block_energy_capacity(block_id: &str) -> Option<u64> {
+    if block_id == ID_CAPACITOR {
+        Some(CAPACITOR_FE)
+    } else {
+        thruster_spec(block_id).map(|s| s.capacity_fe)
+    }
+}
+
+/// Backwards-compatible constants for Tier 1 Aether Thruster & Capacitor.
+#[allow(dead_code)] // Exported constant retained for compatibility with Slice 1/2 callers.
+pub const THRUSTER_VERTICAL_LIFT: f64 = SPEC_AETHER_THRUSTER.vertical_lift;
+pub const THRUSTER_FORWARD_THRUST: f64 = SPEC_AETHER_THRUSTER.forward_thrust;
 /// Vacuum yaw torque provided by one `skycraft:rcs_gyro`.
 pub const GYRO_YAW_TORQUE: f64 = 24.0;
 /// Energy capacity (FE) per `skycraft:aether_capacitor`.
 pub const CAPACITOR_FE: u64 = 250_000;
-/// Energy capacity (FE) per `skycraft:aether_thruster`.
-pub const THRUSTER_FE: u64 = 50_000;
+/// Energy capacity (FE) per Tier 1 `skycraft:aether_thruster`.
+pub const THRUSTER_FE: u64 = SPEC_AETHER_THRUSTER.capacity_fe;
+
+/// Redstone emission mode for a slotted Signal Link.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SignalMode {
+    /// Emits a 10-tick (0.5s) strength-15 redstone pulse on trigger.
+    #[default]
+    Pulse,
+    /// Toggles strength-15 redstone ON/OFF each time the trigger is pressed.
+    Toggle,
+}
+
+impl SignalMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Pulse => "PULSE",
+            Self::Toggle => "TOG",
+        }
+    }
+
+    pub fn from_u8(v: u8) -> Self {
+        if v == 1 { Self::Toggle } else { Self::Pulse }
+    }
+
+    pub fn as_u8(self) -> u8 {
+        match self {
+            Self::Pulse => 0,
+            Self::Toggle => 1,
+        }
+    }
+}
+
+/// One Signal Link slotted into a Ship Helm control bank.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignalLinkEntry {
+    pub slot: u8,
+    pub target_world: [i32; 3],
+    pub target_face: [i32; 3],
+    /// Relative offset from helm when the target block was captured inside the ship hull.
+    pub local_pos: Option<[i32; 3]>,
+    pub block_id: String,
+    pub label: String,
+    /// Normalized physical key name (e.g. `key.keyboard.1`, `key.keyboard.r`).
+    pub key: String,
+    pub mode: SignalMode,
+    pub active: bool,
+}
+
+impl SignalLinkEntry {
+    pub fn default_key_for_slot(slot: u8) -> String {
+        match slot {
+            0 => "key.keyboard.1",
+            1 => "key.keyboard.2",
+            2 => "key.keyboard.3",
+            3 => "key.keyboard.4",
+            4 => "key.keyboard.5",
+            _ => "key.keyboard.6",
+        }
+        .to_owned()
+    }
+}
 
 /// Atmospheric flight regime for telemetry, UI badges, and physics tuning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,7 +224,7 @@ impl BlockRole {
             ID_HELM => Self::Helm,
             ID_BALLOON => Self::Balloon,
             ID_PROPELLER => Self::Propeller,
-            ID_THRUSTER => Self::Thruster,
+            ID_THRUSTER | ID_ION_THRUSTER | ID_PLASMA_THRUSTER => Self::Thruster,
             ID_CAPACITOR => Self::Capacitor,
             ID_GYRO => Self::Gyro,
             ID_BOILER => Self::Boiler,
@@ -128,7 +252,11 @@ impl BlockRole {
             Self::Balloon => 0.25,
             Self::Helm => 2.0,
             Self::Propeller => 1.5,
-            Self::Thruster => 3.0,
+            Self::Thruster => match block_id {
+                ID_ION_THRUSTER => 4.5,
+                ID_PLASMA_THRUSTER => 8.0,
+                _ => 3.0,
+            },
             Self::Capacitor => 4.0,
             Self::Gyro => 2.5,
             Self::Boiler => 6.0,
@@ -230,6 +358,7 @@ pub fn is_uncapturable(block_id: &str) -> bool {
             | "minecraft:reinforced_deepslate"
             | ID_ANCHOR
             | ID_MOORING
+            | ID_SIGNAL_PULSE
     )
 }
 
@@ -247,6 +376,7 @@ pub fn is_replaceable_for_dock(block_id: &str) -> bool {
             | "minecraft:large_fern"
             | "minecraft:snow"
             | "minecraft:water"
+            | ID_SIGNAL_PULSE
     )
 }
 
@@ -286,6 +416,9 @@ pub struct VesselStats {
     pub vertical_twr: f64,
     pub cabin_sealed: bool,
     pub energy_capacity_fe: u64,
+    pub horiz_fe_per_tick: u64,
+    pub vert_fe_per_tick: u64,
+    pub max_thruster_tier: u8,
     pub center_of_mass: [f64; 3],
     pub min_local: [i32; 3],
     pub max_local: [i32; 3],
@@ -486,7 +619,7 @@ pub fn check_cabin_sealed(blocks: &[VesselBlock], min_local: [i32; 3], max_local
     }
     let occupied: BTreeSet<[i32; 3]> = blocks
         .iter()
-        .filter(|b| b.block_id != ID_ANCHOR)
+        .filter(|b| b.block_id != ID_ANCHOR && b.block_id != ID_SIGNAL_PULSE)
         .map(|b| b.local)
         .collect();
 
@@ -559,6 +692,9 @@ pub fn compute_stats(blocks: &[VesselBlock]) -> VesselStats {
         vertical_twr: 0.0,
         cabin_sealed: false,
         energy_capacity_fe: 0,
+        horiz_fe_per_tick: 0,
+        vert_fe_per_tick: 0,
+        max_thruster_tier: 0,
         center_of_mass: [0.0; 3],
         min_local: [i32::MAX; 3],
         max_local: [i32::MIN; 3],
@@ -569,6 +705,7 @@ pub fn compute_stats(blocks: &[VesselBlock]) -> VesselStats {
         return stats;
     }
 
+    let mut energy_cap = 0u64;
     let mut weighted_sum = [0.0f64; 3];
     for b in blocks {
         let role = BlockRole::classify(&b.block_id);
@@ -585,20 +722,28 @@ pub fn compute_stats(blocks: &[VesselBlock]) -> VesselStats {
             }
             BlockRole::Thruster => {
                 stats.thruster_count += 1;
+                let spec = thruster_spec(&b.block_id).unwrap_or(SPEC_AETHER_THRUSTER);
+                energy_cap = energy_cap.saturating_add(spec.capacity_fe);
+                stats.max_thruster_tier = stats.max_thruster_tier.max(spec.tier);
                 let facing = b.properties.get("facing").map(String::as_str);
                 if facing == Some("down") {
                     stats.vertical_thruster_count += 1;
-                    stats.vertical_thrust += THRUSTER_VERTICAL_LIFT;
+                    stats.vertical_thrust += spec.vertical_lift;
+                    stats.vert_fe_per_tick = stats.vert_fe_per_tick.saturating_add(spec.vert_fe_per_tick);
                     // Slight gimbal vectoring so pure VTOL saucers retain crisp horizontal control.
-                    stats.vacuum_thrust += THRUSTER_FORWARD_THRUST * 0.25;
+                    stats.vacuum_thrust += spec.forward_thrust * 0.25;
                 } else {
-                    stats.vacuum_thrust += THRUSTER_FORWARD_THRUST;
+                    stats.vacuum_thrust += spec.forward_thrust;
+                    stats.horiz_fe_per_tick = stats.horiz_fe_per_tick.saturating_add(spec.horiz_fe_per_tick);
                 }
-                let torque = THRUSTER_FORWARD_THRUST * 0.45 * lever;
+                let torque = spec.forward_thrust * 0.45 * lever;
                 stats.yaw_torque += torque;
                 stats.vacuum_yaw_torque += torque;
             }
-            BlockRole::Capacitor => stats.capacitor_count += 1,
+            BlockRole::Capacitor => {
+                stats.capacitor_count += 1;
+                energy_cap = energy_cap.saturating_add(CAPACITOR_FE);
+            }
             BlockRole::Gyro => {
                 stats.gyro_count += 1;
                 stats.yaw_torque += GYRO_YAW_TORQUE;
@@ -622,8 +767,11 @@ pub fn compute_stats(blocks: &[VesselBlock]) -> VesselStats {
 
     stats.forward_thrust = stats.atmo_thrust + stats.vacuum_thrust;
     stats.yaw_torque = stats.yaw_torque.max(8.0);
-    stats.energy_capacity_fe = (stats.thruster_count as u64 * THRUSTER_FE)
-        + (stats.capacitor_count as u64 * CAPACITOR_FE);
+    stats.energy_capacity_fe = energy_cap;
+    // Gimbal horizontal burn fallback when a ship has only downward VTOL thrusters.
+    if stats.horiz_fe_per_tick == 0 && stats.vertical_thruster_count > 0 {
+        stats.horiz_fe_per_tick = (stats.vert_fe_per_tick / 2).max(1);
+    }
     if stats.mass > 0.0 {
         stats.vertical_twr = stats.vertical_thrust / stats.mass;
         stats.center_of_mass = [
