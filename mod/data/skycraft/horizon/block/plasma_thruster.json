@@ -4,7 +4,7 @@
   "properties": {
     "hardness": 6.0,
     "explosion_resistance": 16.0,
-    "sounds": "minecraft:metal",
+    "sounds": "minecraft:iron_block",
     "requires_tool": true,
     "light": 14
   },

@@ -4,7 +4,7 @@
   "properties": {
     "hardness": 2.0,
     "explosion_resistance": 5.0,
-    "sounds": "minecraft:wood",
+    "sounds": "minecraft:oak_planks",
     "requires_tool": false,
     "occludes": false
   },

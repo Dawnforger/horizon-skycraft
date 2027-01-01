@@ -11,9 +11,9 @@ use crate::sim::vessel::{
 use crate::world_store::SkycraftState;
 use mod_api::{
     BlockEntityPart, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
-    BlockEntityTickEvent, BlockPart, BlockShapeKind, BlockUpdateFlags, ClientHost, Direction,
-    EnergyHandler, HostBlockStates, InteractionResult, LevelRef, ServerHost, Tag, Text,
-    Transaction, UseItemOnEvent, UseWithoutItemEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockPart, BlockShapeKind, BlockUpdateFlags,
+    ClientHost, Direction, EnergyHandler, Host, HostBlockStates, InteractionResult, LevelRef,
+    ServerHost, Tag, Text, Transaction, UseItemOnEvent, UseWithoutItemEvent,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -237,6 +237,10 @@ impl BlockPart for ShipAnchorPart {}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for ShipAnchorPart {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
     fn block_entity_tick(
         &self,
         host: &mut dyn ServerHost,

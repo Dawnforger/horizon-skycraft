@@ -809,7 +809,7 @@ def main() -> None:
         {
             "template": "minecraft:oak_planks",
             "item": True,
-            "properties": {"hardness": 2.5, "explosion_resistance": 6.0, "sounds": "minecraft:wood", "requires_tool": False},
+            "properties": {"hardness": 2.5, "explosion_resistance": 6.0, "sounds": "minecraft:oak_planks", "requires_tool": False},
             "state_properties": {"facing": cardinal},
             "default_state": {"facing": "north"},
         },
@@ -827,7 +827,7 @@ def main() -> None:
         {
             "template": "minecraft:white_wool",
             "item": True,
-            "properties": {"hardness": 0.8, "explosion_resistance": 2.0, "sounds": "minecraft:wool", "requires_tool": False},
+            "properties": {"hardness": 0.8, "explosion_resistance": 2.0, "sounds": "minecraft:white_wool", "requires_tool": False},
         },
     )
     write_json(
@@ -835,7 +835,7 @@ def main() -> None:
         {
             "template": "minecraft:oak_planks",
             "item": True,
-            "properties": {"hardness": 2.0, "explosion_resistance": 5.0, "sounds": "minecraft:wood", "requires_tool": False, "occludes": False},
+            "properties": {"hardness": 2.0, "explosion_resistance": 5.0, "sounds": "minecraft:oak_planks", "requires_tool": False, "occludes": False},
             "state_properties": {"facing": sixway},
             "default_state": {"facing": "north"},
         },
@@ -845,7 +845,7 @@ def main() -> None:
         {
             "template": "minecraft:iron_block",
             "item": True,
-            "properties": {"hardness": 3.5, "explosion_resistance": 8.0, "sounds": "minecraft:metal", "requires_tool": True, "light": 6},
+            "properties": {"hardness": 3.5, "explosion_resistance": 8.0, "sounds": "minecraft:iron_block", "requires_tool": True, "light": 6},
             "state_properties": {"facing": sixway},
             "default_state": {"facing": "north"},
         },
@@ -855,7 +855,7 @@ def main() -> None:
         {
             "template": "minecraft:iron_block",
             "item": True,
-            "properties": {"hardness": 4.5, "explosion_resistance": 10.0, "sounds": "minecraft:metal", "requires_tool": True, "light": 10},
+            "properties": {"hardness": 4.5, "explosion_resistance": 10.0, "sounds": "minecraft:iron_block", "requires_tool": True, "light": 10},
             "state_properties": {"facing": sixway},
             "default_state": {"facing": "north"},
         },
@@ -865,7 +865,7 @@ def main() -> None:
         {
             "template": "minecraft:iron_block",
             "item": True,
-            "properties": {"hardness": 6.0, "explosion_resistance": 16.0, "sounds": "minecraft:metal", "requires_tool": True, "light": 14},
+            "properties": {"hardness": 6.0, "explosion_resistance": 16.0, "sounds": "minecraft:iron_block", "requires_tool": True, "light": 14},
             "state_properties": {"facing": sixway},
             "default_state": {"facing": "north"},
         },
@@ -883,7 +883,7 @@ def main() -> None:
         {
             "template": "minecraft:iron_block",
             "item": True,
-            "properties": {"hardness": 3.5, "explosion_resistance": 8.0, "sounds": "minecraft:metal", "requires_tool": True, "light": 8},
+            "properties": {"hardness": 3.5, "explosion_resistance": 8.0, "sounds": "minecraft:iron_block", "requires_tool": True, "light": 8},
         },
     )
     write_json(
@@ -891,7 +891,7 @@ def main() -> None:
         {
             "template": "minecraft:iron_block",
             "item": True,
-            "properties": {"hardness": 3.0, "explosion_resistance": 6.0, "sounds": "minecraft:metal", "requires_tool": True, "light": 4},
+            "properties": {"hardness": 3.0, "explosion_resistance": 6.0, "sounds": "minecraft:iron_block", "requires_tool": True, "light": 4},
         },
     )
     write_json(
@@ -899,7 +899,7 @@ def main() -> None:
         {
             "template": "minecraft:iron_block",
             "item": True,
-            "properties": {"hardness": 3.5, "explosion_resistance": 8.0, "sounds": "minecraft:metal", "requires_tool": True},
+            "properties": {"hardness": 3.5, "explosion_resistance": 8.0, "sounds": "minecraft:iron_block", "requires_tool": True},
             "state_properties": {"facing": cardinal, "lit": {"type": "boolean"}},
             "default_state": {"facing": "north", "lit": "false"},
             "state_light": {"properties": ["lit"], "values": {"false": 0, "true": 13}},
@@ -910,7 +910,7 @@ def main() -> None:
         {
             "template": "minecraft:iron_block",
             "item": True,
-            "properties": {"hardness": 3.0, "explosion_resistance": 6.0, "sounds": "minecraft:metal", "requires_tool": True, "occludes": False},
+            "properties": {"hardness": 3.0, "explosion_resistance": 6.0, "sounds": "minecraft:iron_block", "requires_tool": True, "occludes": False},
         },
     )
     write_json(
@@ -918,7 +918,7 @@ def main() -> None:
         {
             "template": "minecraft:oak_log",
             "item": True,
-            "properties": {"hardness": 2.5, "explosion_resistance": 6.0, "sounds": "minecraft:wood", "requires_tool": False, "occludes": False},
+            "properties": {"hardness": 2.5, "explosion_resistance": 6.0, "sounds": "minecraft:oak_log", "requires_tool": False, "occludes": False},
         },
     )
     write_json(

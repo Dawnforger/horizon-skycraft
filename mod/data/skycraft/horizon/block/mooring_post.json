@@ -4,7 +4,7 @@
   "properties": {
     "hardness": 2.5,
     "explosion_resistance": 6.0,
-    "sounds": "minecraft:wood",
+    "sounds": "minecraft:oak_log",
     "requires_tool": false,
     "occludes": false
   }
