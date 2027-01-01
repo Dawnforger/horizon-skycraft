@@ -186,7 +186,7 @@ mod tests {
         let r = Rect::new(10.0, 20.0, 100.0, 40.0);
         assert!(r.contains(10.0, 20.0));
         assert!(!r.contains(110.0, 20.0));
-        assert_eq!(r.bounds(), [10.0, 20.0, 110.0, 60.0]);
+        assert_eq!(r.bounds(), [10.0, 20.0, 100.0, 40.0]);
         assert_eq!(r.inset(2.0), Rect::new(12.0, 22.0, 96.0, 36.0));
     }
 

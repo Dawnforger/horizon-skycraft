@@ -23,9 +23,9 @@ impl Rect {
         px >= self.x && px < self.x + self.w && py >= self.y && py < self.y + self.h
     }
 
-    /// Returns `[x, y, x + w, y + h]` matching Horizon's `DrawContext::fill`.
+    /// Returns `[x, y, w, h]` matching Horizon's `DrawContext::fill`.
     pub fn bounds(&self) -> [f32; 4] {
-        [self.x, self.y, self.x + self.w, self.y + self.h]
+        [self.x, self.y, self.w, self.h]
     }
 
     /// Sub-rectangle inset by `pad` pixels on all four sides.
