@@ -48,6 +48,7 @@ impl VesselPose {
     }
 
     /// Interpolates position/angles for smooth client frame rendering (`alpha` in `0..=1`).
+    #[allow(dead_code)] // Used by tests/logic and reusable pose interpolation helpers.
     pub fn lerp(&self, alpha: f64) -> ([f64; 3], f32, f32) {
         let a = alpha.clamp(0.0, 1.0);
         let pos = [

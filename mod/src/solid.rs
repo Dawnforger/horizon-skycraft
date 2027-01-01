@@ -7,7 +7,7 @@ use crate::sim::obb;
 use crate::sim::physics::VesselPose;
 use crate::world_store::SkycraftState;
 use mod_api::{ClientHost, LevelRef, ServerHost};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
@@ -57,7 +57,20 @@ pub fn server_level_tick(state: &SkycraftState, host: &mut dyn ServerHost, level
         return;
     };
 
+    // Never teleport players from the server tick: players ride smoothly via client-side
+    // `local_player_moved` + `PlayerRef::hold_up`. Calling `teleport_to` on a ServerPlayer
+    // sends 20 Hz forced-position packets that cause severe camera/movement rubber-banding.
+    let player_entity_ids: BTreeSet<u32> = host
+        .players()
+        .server_players()
+        .into_iter()
+        .map(|p| p.entity().id())
+        .collect();
+
     for entity in entities {
+        if player_entity_ids.contains(&entity.id()) {
+            continue;
+        }
         let Some(pos) = entity.position(host) else {
             continue;
         };

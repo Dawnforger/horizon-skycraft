@@ -495,8 +495,8 @@ impl BlockEntityPart for ShipAnchorPart {
             let rad = f64::from(yaw_deg).to_radians();
             let (s, c) = rad.sin_cos();
             let corner = |lx: i32, ly: i32, lz: i32| -> [i32; 3] {
-                let rx = f64::from(lx) * c + f64::from(lz) * s;
-                let rz = -f64::from(lx) * s + f64::from(lz) * c;
+                let rx = f64::from(lx) * c - f64::from(lz) * s;
+                let rz = f64::from(lx) * s + f64::from(lz) * c;
                 [
                     (origin[0] + rx + 0.5).floor() as i32,
                     (origin[1] + f64::from(ly)).floor() as i32,

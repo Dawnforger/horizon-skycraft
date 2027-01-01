@@ -1403,4 +1403,44 @@ mod tests {
         assert!(!jumping.on_ship_ground, "active jump should lift freely off deck");
         assert!((jumping.position[1] - 80.25).abs() < 1e-6);
     }
+
+    #[test]
+    fn obb_render_and_dock_rotation_signs_agree_at_all_quarter_turns() {
+        let origin = [10.0, 80.0, -20.0];
+        let local_block = [3, 0, -2];
+        let local_center = [
+            f64::from(local_block[0]) + 0.5,
+            f64::from(local_block[1]) + 0.5,
+            f64::from(local_block[2]) + 0.5,
+        ];
+        for qt in 0..4 {
+            let yaw = (qt * 90) as f32;
+            // 1. OBB world center of the block.
+            let obb_w = obb::local_to_world(local_center, origin, yaw);
+            // 2. Snap-dock rotated block center.
+            let dock_local = physics::rotate_local_xz(local_block, qt);
+            let dock_w = [
+                origin[0] + f64::from(dock_local[0]) + 0.5,
+                origin[1] + f64::from(dock_local[1]) + 0.5,
+                origin[2] + f64::from(dock_local[2]) + 0.5,
+            ];
+            // 3. Right-handed `draw.rotate_about([0,1,0], -yaw, [0.5,0.5,0.5])` transform.
+            let theta = f64::from(-yaw).to_radians();
+            let (s, c) = theta.sin_cos();
+            let rx = f64::from(local_block[0]) * c + f64::from(local_block[2]) * s;
+            let rz = -f64::from(local_block[0]) * s + f64::from(local_block[2]) * c;
+            let render_w = [origin[0] + 0.5 + rx, origin[1] + 0.5, origin[2] + 0.5 + rz];
+
+            for i in 0..3 {
+                assert!(
+                    (obb_w[i] - dock_w[i]).abs() < 1e-6,
+                    "OBB vs dock mismatch at yaw={yaw} axis={i}: {obb_w:?} vs {dock_w:?}"
+                );
+                assert!(
+                    (render_w[i] - obb_w[i]).abs() < 1e-6,
+                    "render (-yaw) vs OBB mismatch at yaw={yaw} axis={i}: {render_w:?} vs {obb_w:?}"
+                );
+            }
+        }
+    }
 }

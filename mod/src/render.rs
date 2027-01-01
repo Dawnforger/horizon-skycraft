@@ -1,7 +1,7 @@
 //! Client-side ship renderer using `BlockEntityDrawContext::block` + `rotate_about` + `translate`.
 
 use crate::game::{lock, parse_state_string};
-use crate::sim::physics::{FlightState, VesselPose};
+use crate::sim::physics::{FlightState, VesselPose, shortest_angle_delta_deg};
 use crate::sim::vessel::{ID_GYRO, ID_PROPELLER, VesselBlock, VesselStats};
 use mod_api::{BlockEntityDrawContext, ClientHost};
 use std::collections::BTreeMap;
@@ -16,6 +16,15 @@ pub struct ClientVessel {
     /// ordering can never drop a single render frame.
     pub prev_anchor_cell: Option<[i32; 3]>,
     pub pose: VesselPose,
+    /// Client-tick-locked interpolation endpoints (advanced once per client tick in
+    /// `client_tick_interpolate` so `draw.partial()` never sawtooths when server sync packets
+    /// arrive mid-tick).
+    pub render_prev_pos: [f64; 3],
+    pub render_pos: [f64; 3],
+    pub render_prev_yaw: f32,
+    pub render_yaw: f32,
+    pub render_prev_pitch: f32,
+    pub render_pitch: f32,
     pub propeller_spin_deg: f32,
     pub blocks: Vec<VesselBlock>,
     pub min_local: [i32; 3],
@@ -43,8 +52,29 @@ pub fn upsert(mut vessel: ClientVessel) {
         } else {
             vessel.prev_anchor_cell = old.prev_anchor_cell;
         }
+        // Preserve client-tick-locked render interpolation endpoints so mid-tick packets
+        // never snap the ship forward or backward between frames.
+        vessel.render_prev_pos = old.render_prev_pos;
+        vessel.render_pos = old.render_pos;
+        vessel.render_prev_yaw = old.render_prev_yaw;
+        vessel.render_yaw = old.render_yaw;
+        vessel.render_prev_pitch = old.render_prev_pitch;
+        vessel.render_pitch = old.render_pitch;
     }
     map.insert(vessel.id.clone(), vessel);
+}
+
+/// Advances each flying vessel's client render interpolation window once per client tick,
+/// staying phase-locked with `draw.partial()` and vanilla local-player movement interpolation.
+pub fn client_tick_interpolate() {
+    for v in lock(&CLIENT_VESSELS).values_mut() {
+        v.render_prev_pos = v.render_pos;
+        v.render_prev_yaw = v.render_yaw;
+        v.render_prev_pitch = v.render_pitch;
+        v.render_pos = v.pose.pos;
+        v.render_yaw = v.pose.yaw_deg;
+        v.render_pitch = v.pose.pitch_deg;
+    }
 }
 
 pub fn remove(ship_id: &str) {
@@ -116,8 +146,15 @@ pub fn submit(host: &dyn ClientHost, pos: [i32; 3], draw: &mut dyn BlockEntityDr
         }
         drawn.insert(v.id.clone(), frame_key);
     }
-    let alpha = f64::from(draw.partial());
-    let (interp_pos, yaw, pitch) = v.pose.lerp(alpha);
+    let alpha = f64::from(draw.partial()).clamp(0.0, 1.0);
+    let interp_pos = [
+        v.render_prev_pos[0] + (v.render_pos[0] - v.render_prev_pos[0]) * alpha,
+        v.render_prev_pos[1] + (v.render_pos[1] - v.render_prev_pos[1]) * alpha,
+        v.render_prev_pos[2] + (v.render_pos[2] - v.render_prev_pos[2]) * alpha,
+    ];
+    let dyaw = shortest_angle_delta_deg(v.render_prev_yaw, v.render_yaw);
+    let yaw = v.render_prev_yaw + dyaw * alpha as f32;
+    let pitch = v.render_prev_pitch + (v.render_pitch - v.render_prev_pitch) * alpha as f32;
 
     let dx = (interp_pos[0] - f64::from(pos[0])) as f32;
     let dy = (interp_pos[1] - f64::from(pos[1])) as f32;
@@ -125,8 +162,9 @@ pub fn submit(host: &dyn ClientHost, pos: [i32; 3], draw: &mut dyn BlockEntityDr
 
     draw.push();
     draw.translate([dx, dy, dz]);
-    // Rotate around the ship origin (helm center at [0.5, 0.5, 0.5]).
-    draw.rotate_about([0.0, 1.0, 0.0], yaw, [0.5, 0.5, 0.5]);
+    // Rotate clockwise around +Y (negated for right-handed `rotate_about`) so visuals match
+    // OBB collision (`obb::rot_y`), flight heading (`-sin(yaw), cos(yaw)`), and snap-docking.
+    draw.rotate_about([0.0, 1.0, 0.0], -yaw, [0.5, 0.5, 0.5]);
     draw.rotate_about([1.0, 0.0, 0.0], pitch, [0.5, 0.5, 0.5]);
 
     for b in &v.blocks {
@@ -269,6 +307,12 @@ pub fn decode_sync(bytes: &[u8]) -> Option<ClientVessel> {
         id,
         anchor_cell,
         prev_anchor_cell: None,
+        render_prev_pos: pose.pos,
+        render_pos: pose.pos,
+        render_prev_yaw: pose.yaw_deg,
+        render_yaw: pose.yaw_deg,
+        render_prev_pitch: pose.pitch_deg,
+        render_pitch: pose.pitch_deg,
         pose,
         propeller_spin_deg,
         blocks,

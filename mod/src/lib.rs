@@ -548,6 +548,7 @@ impl Hooks for SkycraftMod {
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
+        render::client_tick_interpolate();
         helm_ui::flush_outbox(host);
         pilot::flush(host);
     }
