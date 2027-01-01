@@ -1353,4 +1353,54 @@ mod tests {
             assert!(vessel::is_uncapturable(id), "{id} should be uncapturable");
         }
     }
+
+    #[test]
+    fn mooring_dock_origin_leaves_one_air_block_below_lowest_hull_block() {
+        // Post at Y=64 -> air gap at Y=65 -> lowest ship block lands at Y=66.
+        let post = [10, 64, -5];
+        for min_local_y in [-3, -1, 0, 2] {
+            let origin = physics::mooring_dock_origin(post, min_local_y);
+            assert_eq!(origin[0], post[0]);
+            assert_eq!(origin[2], post[2]);
+            let lowest_world_y = origin[1] + min_local_y;
+            assert_eq!(
+                lowest_world_y,
+                post[1] + 2,
+                "expected 1 air block gap between post Y={} and lowest ship block (min_local_y={min_local_y})",
+                post[1]
+            );
+        }
+    }
+
+    #[test]
+    fn obb_catches_player_after_gravity_tick_and_allows_jumping_off() {
+        let blocks = mini_ship_blocks();
+        let pose = VesselPose::at_block([0, 80, 0], 0.0);
+        // Open deck plank at local (0, -1, -1) has top at Y = 80.0 and air at (0, 0, -1).
+        let landed = obb::collide_entity_with_vessel(
+            [0.5, 79.90, -0.5],
+            [0.0, -0.08, 0.0],
+            0.3,
+            1.8,
+            0.6,
+            &pose,
+            &blocks,
+        );
+        assert!(landed.on_ship_ground, "falling player must be caught solidly on deck");
+        assert!(landed.position[1] >= 80.0 - 1e-6);
+        assert!(landed.velocity[1] >= 0.0, "downward velocity must be arrested on deck");
+
+        // Jumping upward (+0.42 b/t) off the open deck must NOT be snapped back down.
+        let jumping = obb::collide_entity_with_vessel(
+            [0.5, 80.25, -0.5],
+            [0.0, 0.42, 0.0],
+            0.3,
+            1.8,
+            0.6,
+            &pose,
+            &blocks,
+        );
+        assert!(!jumping.on_ship_ground, "active jump should lift freely off deck");
+        assert!((jumping.position[1] - 80.25).abs() < 1e-6);
+    }
 }

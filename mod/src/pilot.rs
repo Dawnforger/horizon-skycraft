@@ -2,8 +2,9 @@
 
 use crate::game::{self, HelmAction, lock};
 use crate::keybinds;
+use crate::render;
 use crate::sim::physics::PilotInput;
-use mod_api::{ClientHost, InputKeyEvent, KeyAction, MovementInputV2Event};
+use mod_api::{CameraType, ClientHost, InputKeyEvent, KeyAction, MovementInputV2Event};
 use std::sync::Mutex;
 
 #[derive(Clone, Debug, Default)]
@@ -16,6 +17,12 @@ struct PilotClient {
     /// `(slot, normalized_key)` pairs synced from the active vessel's Helm.
     link_keys: Vec<(u8, String)>,
     pending_actions: Vec<HelmAction>,
+    /// Player's ship-local standing offset captured when taking the Helm so they stay attached.
+    pilot_local: Option<[f64; 3]>,
+    /// Camera perspective saved before automatically zooming out for flight.
+    saved_camera: Option<CameraType>,
+    /// Pending camera mode change applied on the client tick.
+    pending_camera: Option<CameraType>,
 }
 
 static STATE: Mutex<PilotClient> = Mutex::new(PilotClient {
@@ -31,12 +38,26 @@ static STATE: Mutex<PilotClient> = Mutex::new(PilotClient {
     keepalive: 0,
     link_keys: Vec::new(),
     pending_actions: Vec::new(),
+    pilot_local: None,
+    saved_camera: None,
+    pending_camera: None,
 });
 
 pub fn set_piloting(ship_id: Option<String>, hover_lock: bool) {
     let mut s = lock(&STATE);
+    let changed = s.ship_id != ship_id;
+    let was_piloting = s.ship_id.is_some();
+    let now_piloting = ship_id.is_some();
     s.ship_id = ship_id;
     s.hover_lock = hover_lock;
+    if changed {
+        s.pilot_local = None;
+        if !was_piloting && now_piloting {
+            s.pending_camera = Some(CameraType::ThirdPersonBack);
+        } else if was_piloting && !now_piloting {
+            s.pending_camera = s.saved_camera.take().or(Some(CameraType::FirstPerson));
+        }
+    }
     s.pending = PilotInput {
         throttle: 0,
         yaw: 0,
@@ -45,6 +66,38 @@ pub fn set_piloting(ship_id: Option<String>, hover_lock: bool) {
     };
     s.last_sent = None;
     s.keepalive = 0;
+}
+
+/// Applies any pending camera transition immediately on `ClientHost` (saving the prior view).
+pub fn apply_camera_transition(host: &dyn ClientHost) {
+    let mut s = lock(&STATE);
+    let Some(target) = s.pending_camera.take() else {
+        return;
+    };
+    if s.ship_id.is_some() && s.saved_camera.is_none() {
+        s.saved_camera = Some(host.camera_type());
+    }
+    host.set_camera_type(target);
+}
+
+/// Computes the zoomed-out third-person flying camera distance while piloting, scaled to the
+/// ship's bounding box so the entire craft stays comfortably framed in view.
+pub fn desired_camera_distance() -> Option<f32> {
+    let ship_id = lock(&STATE).ship_id.clone()?;
+    let v = render::find(&ship_id)?;
+    let sx = (v.max_local[0] - v.min_local[0] + 1).max(1) as f32;
+    let sy = (v.max_local[1] - v.min_local[1] + 1).max(1) as f32;
+    let sz = (v.max_local[2] - v.min_local[2] + 1).max(1) as f32;
+    let radius = 0.5 * (sx * sx + sy * sy + sz * sz).sqrt();
+    Some((radius * 1.6 + 6.5).clamp(11.0, 42.0))
+}
+
+pub fn pilot_local_offset() -> Option<[f64; 3]> {
+    lock(&STATE).pilot_local
+}
+
+pub fn set_pilot_local_offset(offset: [f64; 3]) {
+    lock(&STATE).pilot_local = Some(offset);
 }
 
 pub fn set_link_keys(links: Vec<(u8, String)>) {
@@ -100,6 +153,7 @@ pub fn on_input_key(host: &dyn ClientHost, event: &InputKeyEvent<'_>) {
 
 /// Polls rebindable flight controls via `ClientHost::is_key_down` and sends steering + trigger actions.
 pub fn flush(host: &mut dyn ClientHost) {
+    apply_camera_transition(host);
     keybinds::ensure_loaded(host);
     let binds = keybinds::snapshot();
     let fwd = host.is_key_down(&binds.forward);

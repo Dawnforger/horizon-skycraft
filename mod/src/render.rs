@@ -12,6 +12,9 @@ use std::sync::Mutex;
 pub struct ClientVessel {
     pub id: String,
     pub anchor_cell: [i32; 3],
+    /// Previous anchor cell kept across chunk-boundary relocations so block-update vs payload
+    /// ordering can never drop a single render frame.
+    pub prev_anchor_cell: Option<[i32; 3]>,
     pub pose: VesselPose,
     pub propeller_spin_deg: f32,
     pub blocks: Vec<VesselBlock>,
@@ -29,13 +32,24 @@ pub struct ClientVessel {
 }
 
 static CLIENT_VESSELS: Mutex<BTreeMap<String, ClientVessel>> = Mutex::new(BTreeMap::new());
+/// Per-vessel `(game_time, partial_bits)` stamp preventing double-draw during anchor handoff.
+static LAST_DRAWN_FRAME: Mutex<BTreeMap<String, (i64, u32)>> = Mutex::new(BTreeMap::new());
 
-pub fn upsert(vessel: ClientVessel) {
-    lock(&CLIENT_VESSELS).insert(vessel.id.clone(), vessel);
+pub fn upsert(mut vessel: ClientVessel) {
+    let mut map = lock(&CLIENT_VESSELS);
+    if let Some(old) = map.get(&vessel.id) {
+        if old.anchor_cell != vessel.anchor_cell {
+            vessel.prev_anchor_cell = Some(old.anchor_cell);
+        } else {
+            vessel.prev_anchor_cell = old.prev_anchor_cell;
+        }
+    }
+    map.insert(vessel.id.clone(), vessel);
 }
 
 pub fn remove(ship_id: &str) {
     lock(&CLIENT_VESSELS).remove(ship_id);
+    lock(&LAST_DRAWN_FRAME).remove(ship_id);
 }
 
 pub fn all() -> Vec<ClientVessel> {
@@ -46,11 +60,29 @@ pub fn find(ship_id: &str) -> Option<ClientVessel> {
     lock(&CLIENT_VESSELS).get(ship_id).cloned()
 }
 
+/// Finds the vessel associated with a block entity anchor cell, tolerating 1-tick handoff races
+/// between `ship_sync` payloads and `ClientboundBlockUpdate` when the anchor relocates.
 pub fn at_anchor(pos: [i32; 3]) -> Option<ClientVessel> {
-    lock(&CLIENT_VESSELS)
-        .values()
-        .find(|v| v.anchor_cell == pos)
-        .cloned()
+    let map = lock(&CLIENT_VESSELS);
+    // 1. Exact current anchor match.
+    if let Some(v) = map.values().find(|v| v.anchor_cell == pos) {
+        return Some(v.clone());
+    }
+    // 2. Previous anchor match (ship_sync arrived ahead of block removal).
+    if let Some(v) = map.values().find(|v| v.prev_anchor_cell == Some(pos)) {
+        return Some(v.clone());
+    }
+    // 3. Nearby match (new anchor block arrived 1 frame ahead of ship_sync).
+    map.values()
+        .filter_map(|v| {
+            let dx = f64::from(pos[0]) - v.pose.pos[0];
+            let dy = f64::from(pos[1]) - v.pose.pos[1];
+            let dz = f64::from(pos[2]) - v.pose.pos[2];
+            let d2 = dx * dx + dy * dy + dz * dz;
+            (d2 <= 32.0 * 32.0).then_some((d2, v))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, v)| v.clone())
 }
 
 /// Widens the anchor block entity's render bounding box to cover the entire hull,
@@ -62,7 +94,7 @@ pub fn expand_bounds(pos: [i32; 3], bounds: &mut [f32; 6]) {
     let dx = (v.pose.pos[0] - f64::from(pos[0])) as f32;
     let dy = (v.pose.pos[1] - f64::from(pos[1])) as f32;
     let dz = (v.pose.pos[2] - f64::from(pos[2])) as f32;
-    let pad = 6.0f32;
+    let pad = 24.0f32;
     bounds[0] = bounds[0].min(v.min_local[0] as f32 + dx - pad);
     bounds[1] = bounds[1].min(v.min_local[1] as f32 + dy - pad);
     bounds[2] = bounds[2].min(v.min_local[2] as f32 + dz - pad);
@@ -76,6 +108,14 @@ pub fn submit(host: &dyn ClientHost, pos: [i32; 3], draw: &mut dyn BlockEntityDr
     let Some(v) = at_anchor(pos) else {
         return;
     };
+    let frame_key = (draw.game_time(), draw.partial().to_bits());
+    {
+        let mut drawn = lock(&LAST_DRAWN_FRAME);
+        if drawn.get(&v.id) == Some(&frame_key) {
+            return;
+        }
+        drawn.insert(v.id.clone(), frame_key);
+    }
     let alpha = f64::from(draw.partial());
     let (interp_pos, yaw, pitch) = v.pose.lerp(alpha);
 
@@ -228,6 +268,7 @@ pub fn decode_sync(bytes: &[u8]) -> Option<ClientVessel> {
     Some(ClientVessel {
         id,
         anchor_cell,
+        prev_anchor_cell: None,
         pose,
         propeller_spin_deg,
         blocks,

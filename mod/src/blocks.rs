@@ -11,10 +11,11 @@ use crate::sim::vessel::{
 use crate::world_store::SkycraftState;
 use mod_api::{
     BlockEntityPart, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
-    BlockEntityTickEvent, BlockEntityTicksEvent, BlockPart, BlockShapeKind, BlockState,
-    BlockUpdateFlags, ClientHost, Direction, EnergyHandler, Host, HostBlockStates,
-    InteractionResult, ItemPart, LevelHost, LevelRef, ServerHost, StateForPlacementEvent, Tag,
-    Text, TooltipEvent, Transaction, UseItemOnEvent, UseWithoutItemEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityViewDistanceEvent, BlockPart,
+    BlockShapeKind, BlockState, BlockUpdateFlags, ClientHost, Direction, EnergyHandler, Host,
+    HostBlockStates, InteractionResult, ItemPart, LevelHost, LevelRef, ServerHost,
+    StateForPlacementEvent, Tag, Text, TooltipEvent, Transaction, UseItemOnEvent,
+    UseWithoutItemEvent,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -407,7 +408,7 @@ impl BlockPart for MooringPostPart {
             let _ = p.tell(
                 host,
                 Text::literal(format!(
-                    "Mooring Post registered at ({}, {}, {}) — ships within 6 blocks snap here.",
+                    "Mooring Post active at ({}, {}, {}) — ships docking within 6 blocks hover 1 block above.",
                     pos[0], pos[1], pos[2]
                 )),
             );
@@ -540,11 +541,16 @@ impl BlockEntityPart for ShipAnchorPart {
             pose.pos[2].floor() as i32,
         ];
 
-        // Move invisible anchor block ONLY when the target cell is actually free air.
-        // Never advance `v.record.anchor_cell` if the world block stayed at `anchor_pos`,
-        // otherwise client rendering and server ticking immediately desync and the ship vanishes!
+        // Only relocate the invisible anchor block once the vessel moves >= 16 blocks from its
+        // current anchor cell (chunk-scale relocation instead of every single block). Moving on
+        // every 1-block crossing causes severe client flicker; keeping the anchor still within a
+        // 16-block radius while `render::submit` renders at exact `pose - anchor` is rock-solid.
+        let far_from_anchor = (desired_anchor[0] - anchor_pos[0]).abs() >= 16
+            || (desired_anchor[1] - anchor_pos[1]).abs() >= 16
+            || (desired_anchor[2] - anchor_pos[2]).abs() >= 16;
+
         let mut actual_anchor = anchor_pos;
-        if desired_anchor != anchor_pos
+        if far_from_anchor
             && let Some(anchor_key) = host.block_key(ID_ANCHOR)
             && let Some(anchor_state) = host.block_state_default(anchor_key)
             && let Some(air_key) = host.block_key("minecraft:air")
@@ -595,6 +601,14 @@ impl BlockEntityPart for ShipAnchorPart {
             max_l,
         );
         broadcast_ship_sync(host, sync_bytes);
+    }
+
+    fn block_entity_view_distance(
+        &self,
+        _host: &dyn ClientHost,
+        event: &mut BlockEntityViewDistanceEvent<'_>,
+    ) {
+        event.distance = event.distance.max(256.0);
     }
 
     fn block_entity_render_bounding_box(
@@ -968,9 +982,24 @@ pub fn snap_dock_vessel(
         )
     };
 
-    // Snap slightly toward a nearby mooring post if one is registered within 6 blocks.
-    if let Some(post) = state.nearest_mooring(pose.pos, 6.0) {
-        pose.pos = [f64::from(post[0]), f64::from(post[1] + 1), f64::from(post[2])];
+    // Automatically detect the nearest `skycraft:mooring_post` block within 6 blocks (no manual
+    // right-click registration required, persists across restarts). Snap the ship so its lowest
+    // Y-level block hovers cleanly with 1 full air block above the Mooring Post.
+    let min_local_y = blocks.iter().map(|b| b.local[1]).min().unwrap_or(0);
+    let search_center = [
+        pose.pos[0].round() as i32,
+        (pose.pos[1] + f64::from(min_local_y)).round() as i32,
+        pose.pos[2].round() as i32,
+    ];
+    let nearest_post = find_nearest_mooring_block(host, level, pose.pos, search_center, 6)
+        .or_else(|| state.nearest_mooring(pose.pos, 6.0));
+    if let Some(post) = nearest_post {
+        let origin = physics::mooring_dock_origin(post, min_local_y);
+        pose.pos = [
+            f64::from(origin[0]),
+            f64::from(origin[1]),
+            f64::from(origin[2]),
+        ];
     }
 
     let (qt, dock_origin, placements) = physics::compute_dock_placements(&pose, &blocks);
@@ -1337,6 +1366,60 @@ fn broadcast_ship_sync(host: &mut dyn ServerHost, bytes: Vec<u8>) {
             mod_api::PayloadBytes(bytes),
         );
     }
+}
+
+/// Scans loaded blocks within `radius` blocks of `search_center` (and `helm_pos`) for the closest
+/// `skycraft:mooring_post` block.
+fn find_nearest_mooring_block(
+    host: &dyn ServerHost,
+    level: LevelRef,
+    helm_pos: [f64; 3],
+    search_center: [i32; 3],
+    radius: i32,
+) -> Option<[i32; 3]> {
+    let max_sq = f64::from(radius * radius);
+    let mut best: Option<(f64, [i32; 3])> = None;
+    let hx = helm_pos[0].round() as i32;
+    let hy = helm_pos[1].round() as i32;
+    let hz = helm_pos[2].round() as i32;
+    let min_x = search_center[0].min(hx) - radius;
+    let max_x = search_center[0].max(hx) + radius;
+    let min_y = search_center[1].min(hy) - radius;
+    let max_y = search_center[1].max(hy) + radius;
+    let min_z = search_center[2].min(hz) - radius;
+    let max_z = search_center[2].max(hz) + radius;
+
+    for y in min_y..=max_y {
+        for z in min_z..=max_z {
+            for x in min_x..=max_x {
+                let p = [x, y, z];
+                let Some(st) = level.block_state(host, p) else {
+                    continue;
+                };
+                let Some(raw) = host.block_state_string(st) else {
+                    continue;
+                };
+                if !raw.starts_with(vessel::ID_MOORING) {
+                    continue;
+                }
+                let dx_h = f64::from(x) + 0.5 - helm_pos[0];
+                let dy_h = f64::from(y) + 0.5 - helm_pos[1];
+                let dz_h = f64::from(z) + 0.5 - helm_pos[2];
+                let d2_h = dx_h * dx_h + dy_h * dy_h + dz_h * dz_h;
+
+                let dx_b = f64::from(x - search_center[0]);
+                let dy_b = f64::from(y - search_center[1]);
+                let dz_b = f64::from(z - search_center[2]);
+                let d2_b = dx_b * dx_b + dy_b * dy_b + dz_b * dz_b;
+
+                let d2 = d2_h.min(d2_b);
+                if d2 <= max_sq && best.is_none_or(|(bd, _)| d2 < bd) {
+                    best = Some((d2, p));
+                }
+            }
+        }
+    }
+    best.map(|(_, p)| p)
 }
 
 /// Checks whether a direction is eligible for thruster energy insertion (all 6 faces).

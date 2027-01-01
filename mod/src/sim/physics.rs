@@ -489,6 +489,13 @@ pub struct DockPlacement {
     pub be_nbt: Option<Vec<u8>>,
 }
 
+/// Computes the docked helm world origin `[x, y, z]` above a Mooring Post so that the lowest
+/// block of the ship (`min_local_y`) hovers cleanly with **one full air block** of clearance
+/// above the Mooring Post (`lowest_world_y = post[1] + 2`).
+pub fn mooring_dock_origin(post: [i32; 3], min_local_y: i32) -> [i32; 3] {
+    [post[0], post[1] + 2 - min_local_y, post[2]]
+}
+
 /// Snaps a vessel pose to the nearest 90° grid alignment and verifies every destination cell.
 pub fn compute_dock_placements(
     pose: &VesselPose,

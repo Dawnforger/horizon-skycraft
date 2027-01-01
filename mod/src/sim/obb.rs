@@ -81,8 +81,10 @@ pub fn collide_entity_with_vessel(
         carried_world[2] - entity_pos[2],
     ];
 
-    // Check if the entity was already standing on the deck (within 0.15 blocks above a surface).
-    let was_standing = is_supported_in_local(prev_local, half_width, blocks, 0.18);
+    // Check if the entity was already standing on the deck (generous 0.35 block tolerance catches
+    // a full vanilla gravity tick while ignoring active upward jumps).
+    let was_standing = entity_vel[1] <= 0.12
+        && is_supported_in_local(prev_local, half_width, blocks, 0.35);
     let mut pos = if was_standing {
         carried_world
     } else {
@@ -171,8 +173,14 @@ pub fn collide_entity_with_vessel(
         }
     }
 
-    if !on_ship_ground && was_standing && is_supported_in_local(local_pos, half_width, blocks, 0.18)
+    if !on_ship_ground
+        && was_standing
+        && let Some(deck_top) = support_top_in_local(local_pos, half_width, blocks, 0.35)
     {
+        if local_pos[1] > deck_top && (local_pos[1] - deck_top) <= 0.25 {
+            local_pos[1] = deck_top;
+            touched = true;
+        }
         on_ship_ground = true;
         vel[1] = vel[1].max(0.0);
     }
@@ -192,10 +200,20 @@ fn is_supported_in_local(
     blocks: &[VesselBlock],
     tolerance: f64,
 ) -> bool {
+    support_top_in_local(local_pos, half_width, blocks, tolerance).is_some()
+}
+
+fn support_top_in_local(
+    local_pos: [f64; 3],
+    half_width: f64,
+    blocks: &[VesselBlock],
+    tolerance: f64,
+) -> Option<f64> {
     let emin_x = local_pos[0] - half_width;
     let emax_x = local_pos[0] + half_width;
     let emin_z = local_pos[2] - half_width;
     let emax_z = local_pos[2] + half_width;
+    let mut best_top: Option<f64> = None;
     for block in blocks {
         let bx = f64::from(block.local[0]);
         let by = f64::from(block.local[1]);
@@ -215,11 +233,11 @@ fn is_supported_in_local(
                 && emax_z > bz + s[2]
                 && emin_z < bz + s[5]
             {
-                return true;
+                best_top = Some(best_top.map_or(top, |cur| cur.max(top)));
             }
         }
     }
-    false
+    best_top
 }
 
 /// Ray hit against a block inside a flying vessel.

@@ -21,12 +21,12 @@ mod world_store;
 
 use game::{HelmAction, HelmSnapshot, MOD_ID, lock};
 use mod_api::{
-    ClientHost, ClientTickPostEvent, Command, ENERGY, Flow, Hand, Hooks, HostSide,
-    IPayloadContext, IPayloadHandler, InputKeyEvent, InteractionAttempt, InteractionKey,
+    CameraDistanceEvent, ClientHost, ClientTickPostEvent, Command, ENERGY, Flow, Hand, Hooks,
+    HostSide, IPayloadContext, IPayloadHandler, InputKeyEvent, InteractionAttempt, InteractionKey,
     InteractionKeyMappingTriggeredEvent, InteractionResult, LevelTickPostEvent,
-    MovementInputV2Event, PayloadBytes, PayloadHandleError, PlayerTickPostEvent,
-    PlayerTickPreEvent, RegisterCommandsEvent, Registrar, RegistrationContext, RenderGuiPostEvent,
-    RightClickBlockEvent, RunModCommandEvent, ScreenKeyPressedPreEvent,
+    LocalPlayerMovedEvent, MovementInputV2Event, PayloadBytes, PayloadHandleError,
+    PlayerTickPostEvent, PlayerTickPreEvent, RegisterCommandsEvent, Registrar, RegistrationContext,
+    RenderGuiPostEvent, RightClickBlockEvent, RunModCommandEvent, ScreenKeyPressedPreEvent,
     ScreenMouseButtonPressedPreEvent, ScreenRenderPostEvent, ServerHost, Text, TriState,
     WorldSavedEvent, horizon_mod,
 };
@@ -65,13 +65,20 @@ impl IPayloadHandler for HelmSyncClient {
                 .map(|l| (l.slot, keybinds::normalize_key_name(&l.key)))
                 .collect();
             pilot::set_link_keys(link_keys);
+            let was_piloting = pilot::active_ship().is_some();
             if snap.piloting && !snap.ship_id.is_empty() {
                 pilot::set_piloting(Some(snap.ship_id.clone()), snap.hover_lock);
             } else {
                 pilot::set_piloting(None, snap.hover_lock);
             }
+            pilot::apply_camera_transition(host);
+            let just_took_helm = !was_piloting && snap.piloting;
             helm_ui::set_snapshot(snap);
-            if host.mod_screen() != Some(MOD_ID) {
+            if just_took_helm {
+                if host.mod_screen() == Some(MOD_ID) {
+                    let _ = host.mod_screen_close(MOD_ID);
+                }
+            } else if host.mod_screen() != Some(MOD_ID) {
                 let _ = host.mod_screen_open(MOD_ID);
             }
         }
@@ -286,6 +293,7 @@ impl IPayloadHandler for ClientMotionServer {
         let now = self.0.server_tick.load(Ordering::Relaxed);
         lock(&self.0.grounded_players).insert(player_id, (on_ship, pos, now));
         if on_ship && let Some(player) = host.player(player_id) {
+            let _ = player.hold_up(host);
             let _ = player.entity().reset_fall_distance(host);
         }
         Ok(())
@@ -512,9 +520,18 @@ impl Hooks for SkycraftMod {
         pilot::on_input_key(host, event);
     }
 
-    fn player_tick_pre(&self, host: HostSide, _event: &mut PlayerTickPreEvent) {
-        if let HostSide::Client(client) = host {
-            solid::client_player_tick(client);
+    fn player_tick_pre(&self, _host: HostSide, _event: &mut PlayerTickPreEvent) {
+        // Local player ship riding & solid OBB collision now runs in `local_player_moved`
+        // (after vanilla gravity/walking, before `LocalPlayer.sendChanges`).
+    }
+
+    fn local_player_moved(&self, host: &mut dyn ClientHost, _event: &mut LocalPlayerMovedEvent) {
+        solid::client_local_player_moved(host);
+    }
+
+    fn camera_distance(&self, _host: &dyn ClientHost, event: &mut CameraDistanceEvent<'_>) {
+        if let Some(dist) = pilot::desired_camera_distance() {
+            event.distance = dist;
         }
     }
 
@@ -570,6 +587,17 @@ impl Hooks for SkycraftMod {
             }
         }
         let Some((_, ship_id, local_pos, block_id)) = best else {
+            // While piloting in zoomed-out camera, right-clicking lets the captain reopen the
+            // Helm Dashboard cleanly even if the cursor isn't aimed right at the Helm block.
+            if let Some(active_id) = pilot::active_ship() {
+                let act = HelmAction::Refresh {
+                    helm_pos: [0; 3],
+                    ship_id: active_id,
+                };
+                let _ = host.send_payload_to_server(&game::helm_action_channel(), act.to_payload());
+                event.swing_hand = true;
+                return Flow::Cancel;
+            }
             return Flow::Continue;
         };
         if matches!(
@@ -582,6 +610,14 @@ impl Hooks for SkycraftMod {
                 | sim::vessel::ID_PLASMA_THRUSTER
         ) {
             let act = HelmAction::InteractOnboard { ship_id, local_pos };
+            let _ = host.send_payload_to_server(&game::helm_action_channel(), act.to_payload());
+            event.swing_hand = true;
+            return Flow::Cancel;
+        } else if pilot::active_ship().as_deref() == Some(ship_id.as_str()) {
+            let act = HelmAction::Refresh {
+                helm_pos: [0; 3],
+                ship_id,
+            };
             let _ = host.send_payload_to_server(&game::helm_action_channel(), act.to_payload());
             event.swing_hand = true;
             return Flow::Cancel;
