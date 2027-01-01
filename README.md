@@ -4,7 +4,7 @@
 
 Built from scratch on the Occultism gold-standard architecture — no fragmented 10-mod Java stack, no chunk-bloating NBT, no `/command`-required gameplay, and 100% original pixel art.
 
-## What Ships in `0.1.0-alpha.1`
+## What Ships in `0.1.0-alpha.2`
 
 - **13 Blocks + 2 Tools** (all survival-craftable with vanilla ingredients):
   - `skycraft:ship_helm` — right-click to open the custom brass-and-slate **Helm Dashboard** (`mod_screen_open`) with **Flight** and **Controls** tabs; right-click with the Shipwright Wrench for a dry-run hull scan.
@@ -17,7 +17,7 @@ Built from scratch on the Occultism gold-standard architecture — no fragmented
   - `skycraft:ballast_tank` — improves climb/descent authority and altitude damping.
   - `skycraft:mooring_post` — right-click to register a docking beacon (ships within 6 blocks snap neatly above it).
   - `skycraft:ship_anchor` / `skycraft:signal_pulse` — internal anchor & wireless redstone pulse blocks.
-  - `skycraft:shipwright_wrench` — dry-run hull diagnostics.
+  - `skycraft:shipwright_wrench` — dry-run hull diagnostics on the Helm, plus Right-Click rotation (`Shift+Right-Click` reverse / rotate Helm) for all directional ship blocks.
   - `skycraft:signal_link` — Shift+Right-Click any block to bind a redstone trigger, then slot it into the Helm **Controls** tab (up to 6 keybound `PULSE`/`TOG` triggers).
 - **Flight, Ramp Control & Pressurization:**
   - Deterministic BFS hull assembly (2,048 block cap, terrain/bedrock protection, mass/lift/TWR/cabin-seal flood-fill).
