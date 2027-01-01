@@ -24,6 +24,8 @@ pub struct ClientVessel {
     pub hover_lock: bool,
     pub cabin_sealed: bool,
     pub vertical_twr: f64,
+    pub thrust_output: f64,
+    pub ramp_rate_pct_per_sec: u8,
 }
 
 static CLIENT_VESSELS: Mutex<BTreeMap<String, ClientVessel>> = Mutex::new(BTreeMap::new());
@@ -131,7 +133,7 @@ pub fn encode_sync(
     let mut s = String::with_capacity(160 + blocks.len() * 28);
     // Header line: id|anchor|pos|prev_pos|angles|min|max|telemetry
     s.push_str(&format!(
-        "{id}|{},{},{}|{:.4},{:.4},{:.4}|{:.4},{:.4},{:.4}|{:.3},{:.3},{:.3},{:.3},{:.2}|{},{},{}|{},{},{}|{:.3},{},{},{},{},{},{:.3}\n",
+        "{id}|{},{},{}|{:.4},{:.4},{:.4}|{:.4},{:.4},{:.4}|{:.3},{:.3},{:.3},{:.3},{:.2}|{},{},{}|{},{},{}|{:.3},{},{},{},{},{},{:.3},{:.3},{}\n",
         anchor[0], anchor[1], anchor[2],
         pose.pos[0], pose.pos[1], pose.pos[2],
         pose.prev_pos[0], pose.prev_pos[1], pose.prev_pos[2],
@@ -145,6 +147,8 @@ pub fn encode_sync(
         u8::from(hover_lock),
         u8::from(stats.cabin_sealed),
         stats.vertical_twr,
+        flight.thrust_output.max(flight.vertical_output).clamp(0.0, 1.0),
+        flight.ramp_rate_pct_per_sec.clamp(1, 100),
     ));
     for b in blocks {
         let props = if b.properties.is_empty() {
@@ -186,6 +190,7 @@ pub fn decode_sync(bytes: &[u8]) -> Option<ClientVessel> {
 
     let (mut speed, mut energy_fe, mut energy_cap_fe, mut fuel_ticks) = (0.0, 0u64, 0u64, 0u64);
     let (mut hover_lock, mut cabin_sealed, mut vertical_twr) = (true, false, 0.0);
+    let (mut thrust_output, mut ramp_rate_pct_per_sec) = (0.0, 100u8);
     if let Some(tel) = h.next() {
         let mut t = tel.split(',');
         speed = t.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
@@ -195,6 +200,12 @@ pub fn decode_sync(bytes: &[u8]) -> Option<ClientVessel> {
         hover_lock = t.next().is_none_or(|v| v == "1");
         cabin_sealed = t.next().is_some_and(|v| v == "1");
         vertical_twr = t.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        thrust_output = t.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        ramp_rate_pct_per_sec = t
+            .next()
+            .and_then(|v| v.parse::<u8>().ok())
+            .map(|v| v.clamp(1, 100))
+            .unwrap_or(100);
     }
 
     let mut blocks = Vec::new();
@@ -229,6 +240,8 @@ pub fn decode_sync(bytes: &[u8]) -> Option<ClientVessel> {
         hover_lock,
         cabin_sealed,
         vertical_twr,
+        thrust_output,
+        ramp_rate_pct_per_sec,
     })
 }
 

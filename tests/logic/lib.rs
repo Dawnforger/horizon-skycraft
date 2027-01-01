@@ -1160,4 +1160,107 @@ mod tests {
         assert!(vessel::is_uncapturable(vessel::ID_SIGNAL_PULSE));
         assert!(vessel::is_replaceable_for_dock(vessel::ID_SIGNAL_PULSE));
     }
+
+    // --- Thruster Ramp Control tests ---
+
+    #[test]
+    fn ramp_rate_1pct_spools_smoothly_over_one_second() {
+        let blocks = rocket_ship_blocks();
+        let stats = vessel::compute_stats(&blocks);
+        let mut pose = VesselPose::at_block([0, 310, 0], 0.0);
+        let mut flight = FlightState::from_stats(310.0, &stats);
+        flight.energy_fe = 500_000;
+        flight.set_ramp_rate(1); // 1%/sec -> 0.01 after 20 ticks!
+
+        let burn = PilotInput { throttle: 1, yaw: 0, climb: 0, hover_lock: true };
+        for _ in 0..20 {
+            physics::step_flight(&mut pose, &mut flight, &stats, burn, |_, _| false);
+        }
+        assert!(
+            (flight.thrust_output - 0.01).abs() < 1e-6,
+            "expected 1% spool after 1s at 1%/s, got {}",
+            flight.thrust_output
+        );
+    }
+
+    #[test]
+    fn ramp_rate_25pct_reaches_half_in_two_seconds_and_100_is_instant() {
+        let blocks = rocket_ship_blocks();
+        let stats = vessel::compute_stats(&blocks);
+        let burn = PilotInput { throttle: 1, yaw: 0, climb: 0, hover_lock: true };
+
+        let mut p_slow = VesselPose::at_block([0, 310, 0], 0.0);
+        let mut f_slow = FlightState::from_stats(310.0, &stats);
+        f_slow.energy_fe = 500_000;
+        f_slow.set_ramp_rate(25);
+        for _ in 0..40 {
+            physics::step_flight(&mut p_slow, &mut f_slow, &stats, burn, |_, _| false);
+        }
+        assert!(
+            (f_slow.thrust_output - 0.50).abs() < 1e-6,
+            "expected 50% spool after 2s at 25%/s, got {}",
+            f_slow.thrust_output
+        );
+
+        let mut p_full = VesselPose::at_block([0, 310, 0], 0.0);
+        let mut f_full = FlightState::from_stats(310.0, &stats);
+        f_full.energy_fe = 500_000;
+        f_full.set_ramp_rate(100);
+        physics::step_flight(&mut p_full, &mut f_full, &stats, burn, |_, _| false);
+        assert_eq!(f_full.thrust_output, 1.0, "100% ramp setting must snap full on instantly");
+    }
+
+    #[test]
+    fn slower_ramp_burns_less_fe_during_spool_up_and_fades_down_cleanly() {
+        let blocks = rocket_ship_blocks();
+        let stats = vessel::compute_stats(&blocks);
+        let burn = PilotInput { throttle: 1, yaw: 0, climb: 0, hover_lock: true };
+        let idle = PilotInput { throttle: 0, yaw: 0, climb: 0, hover_lock: true };
+
+        let mut p_ramp = VesselPose::at_block([0, 310, 0], 0.0);
+        let mut f_ramp = FlightState::from_stats(310.0, &stats);
+        f_ramp.energy_fe = 50_000;
+        f_ramp.set_ramp_rate(20);
+
+        let mut p_inst = VesselPose::at_block([0, 310, 0], 0.0);
+        let mut f_inst = FlightState::from_stats(310.0, &stats);
+        f_inst.energy_fe = 50_000;
+        f_inst.set_ramp_rate(100);
+
+        for _ in 0..20 {
+            physics::step_flight(&mut p_ramp, &mut f_ramp, &stats, burn, |_, _| false);
+            physics::step_flight(&mut p_inst, &mut f_inst, &stats, burn, |_, _| false);
+        }
+        assert!(f_ramp.energy_fe > f_inst.energy_fe, "ramped start should burn less FE during spool-up");
+
+        for _ in 0..20 {
+            physics::step_flight(&mut p_ramp, &mut f_ramp, &stats, idle, |_, _| false);
+        }
+        assert_eq!(f_ramp.thrust_output, 0.0, "spool must decay cleanly to 0 when throttle released");
+    }
+
+    #[test]
+    fn vessel_record_v3_roundtrips_ramp_and_spool_state() {
+        let mut flight = FlightState::new(300.0, 2);
+        flight.set_ramp_rate(12);
+        flight.thrust_output = 0.42;
+        flight.vertical_output = 0.78;
+        let rec = VesselRecord::new(
+            "ramp-01".to_owned(),
+            "Spool Cruiser".to_owned(),
+            "u".to_owned(),
+            "Dawnforger".to_owned(),
+            "minecraft:overworld".to_owned(),
+            [0, 300, 0],
+            VesselPose::at_block([0, 300, 0], 0.0),
+            flight,
+            true,
+            rocket_ship_blocks(),
+        );
+        let encoded = rec.encode().unwrap();
+        let decoded = VesselRecord::decode(&encoded).unwrap();
+        assert_eq!(decoded.flight.ramp_rate_pct_per_sec, 12);
+        assert!((decoded.flight.thrust_output - 0.42).abs() < 1e-9);
+        assert!((decoded.flight.vertical_output - 0.78).abs() < 1e-9);
+    }
 }

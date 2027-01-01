@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const STORE_EXT: &str = "bin";
 const DOCKED_MAGIC: [u8; 4] = *b"DKS1";
 const DOCKED_MAGIC_V2: [u8; 4] = *b"DKS2";
+const DOCKED_MAGIC_V3: [u8; 4] = *b"DKS3";
 const FLUSH_INTERVAL_TICKS: u64 = 20;
 
 /// Active invisible redstone pulse block entry tracked for safe expiration/cleanup.
@@ -48,6 +49,7 @@ pub struct SkycraftState {
     pub docked_energy: Mutex<BTreeMap<[i32; 3], u64>>,
     pub docked_fuel: Mutex<BTreeMap<[i32; 3], u64>>,
     pub docked_links: Mutex<BTreeMap<[i32; 3], Vec<SignalLinkEntry>>>,
+    pub docked_ramp: Mutex<BTreeMap<[i32; 3], u8>>,
     pub active_pulses: Mutex<BTreeMap<[i32; 3], ActivePulse>>,
     docked_log: Mutex<Option<AppendLog>>,
     docked_dirty: Mutex<bool>,
@@ -94,11 +96,12 @@ impl SkycraftState {
             && let Ok((log, frames)) = AppendLog::open_and_read(docked_path)
         {
             if let Some(last) = frames.last()
-                && let Some((energy, fuel, links)) = decode_docked_state_v2(last)
+                && let Some((energy, fuel, links, ramps)) = decode_docked_state_v3(last)
             {
                 *lock(&self.docked_energy) = energy;
                 *lock(&self.docked_fuel) = fuel;
                 *lock(&self.docked_links) = links;
+                *lock(&self.docked_ramp) = ramps;
             }
             *lock(&self.docked_log) = Some(log);
             *lock(&self.docked_dirty) = false;
@@ -344,7 +347,39 @@ impl SkycraftState {
         taken
     }
 
-    /// Persists docked energy, fuel, and helm signal links to `world/skycraft/docked_state.bin`.
+    pub fn get_docked_ramp(&self, helm_pos: [i32; 3]) -> u8 {
+        lock(&self.docked_ramp)
+            .get(&helm_pos)
+            .copied()
+            .unwrap_or(100)
+            .clamp(1, 100)
+    }
+
+    pub fn set_docked_ramp(&self, helm_pos: [i32; 3], pct_per_sec: u8) {
+        let clamped = pct_per_sec.clamp(1, 100);
+        let mut map = lock(&self.docked_ramp);
+        if clamped == 100 {
+            if map.remove(&helm_pos).is_some() {
+                *lock(&self.docked_dirty) = true;
+            }
+        } else {
+            map.insert(helm_pos, clamped);
+            *lock(&self.docked_dirty) = true;
+        }
+    }
+
+    pub fn take_docked_ramp(&self, helm_pos: [i32; 3]) -> u8 {
+        let val = lock(&self.docked_ramp)
+            .remove(&helm_pos)
+            .unwrap_or(100)
+            .clamp(1, 100);
+        if val != 100 {
+            *lock(&self.docked_dirty) = true;
+        }
+        val
+    }
+
+    /// Persists docked energy, fuel, signal links, and ramp rates to `world/skycraft/docked_state.bin`.
     pub fn save_docked_state(&self) {
         let dirty = {
             let mut d = lock(&self.docked_dirty);
@@ -358,7 +393,8 @@ impl SkycraftState {
         let energy = lock(&self.docked_energy).clone();
         let fuel = lock(&self.docked_fuel).clone();
         let links = lock(&self.docked_links).clone();
-        let bytes = encode_docked_state_v2(&energy, &fuel, &links);
+        let ramps = lock(&self.docked_ramp).clone();
+        let bytes = encode_docked_state_v3(&energy, &fuel, &links, &ramps);
         if let Some(log) = lock(&self.docked_log).as_mut() {
             let _ = log.append_snapshot(&bytes);
         }
@@ -428,6 +464,24 @@ pub fn encode_docked_state_v2(
     out
 }
 
+pub fn encode_docked_state_v3(
+    energy: &BTreeMap<[i32; 3], u64>,
+    fuel: &BTreeMap<[i32; 3], u64>,
+    links: &BTreeMap<[i32; 3], Vec<SignalLinkEntry>>,
+    ramps: &BTreeMap<[i32; 3], u8>,
+) -> Vec<u8> {
+    let mut out = encode_docked_state_v2(energy, fuel, links);
+    out[..4].copy_from_slice(&DOCKED_MAGIC_V3);
+    out.extend_from_slice(&(ramps.len() as u32).to_le_bytes());
+    for (pos, pct) in ramps {
+        for c in pos {
+            out.extend_from_slice(&c.to_le_bytes());
+        }
+        out.push((*pct).clamp(1, 100));
+    }
+    out
+}
+
 fn put_str_u32(out: &mut Vec<u8>, s: &str) {
     let b = s.as_bytes();
     out.extend_from_slice(&(b.len() as u32).to_le_bytes());
@@ -436,23 +490,37 @@ fn put_str_u32(out: &mut Vec<u8>, s: &str) {
 
 type DockedMaps = (BTreeMap<[i32; 3], u64>, BTreeMap<[i32; 3], u64>);
 type DockedLinksMap = BTreeMap<[i32; 3], Vec<SignalLinkEntry>>;
+type DockedRampsMap = BTreeMap<[i32; 3], u8>;
 type DockedStateV2 = (
     BTreeMap<[i32; 3], u64>,
     BTreeMap<[i32; 3], u64>,
     DockedLinksMap,
 );
+type DockedStateV3 = (
+    BTreeMap<[i32; 3], u64>,
+    BTreeMap<[i32; 3], u64>,
+    DockedLinksMap,
+    DockedRampsMap,
+);
 
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn decode_docked_state(bytes: &[u8]) -> Option<DockedMaps> {
-    let (e, f, _) = decode_docked_state_v2(bytes)?;
+    let (e, f, _, _) = decode_docked_state_v3(bytes)?;
     Some((e, f))
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn decode_docked_state_v2(bytes: &[u8]) -> Option<DockedStateV2> {
+    let (e, f, l, _) = decode_docked_state_v3(bytes)?;
+    Some((e, f, l))
+}
+
+pub fn decode_docked_state_v3(bytes: &[u8]) -> Option<DockedStateV3> {
     if bytes.len() < 8 {
         return None;
     }
-    let is_v2 = bytes[..4] == DOCKED_MAGIC_V2;
+    let is_v3 = bytes[..4] == DOCKED_MAGIC_V3;
+    let is_v2 = is_v3 || bytes[..4] == DOCKED_MAGIC_V2;
     if !is_v2 && bytes[..4] != DOCKED_MAGIC {
         return None;
     }
@@ -574,5 +642,22 @@ pub fn decode_docked_state_v2(bytes: &[u8]) -> Option<DockedStateV2> {
             links.insert(helm_pos, list);
         }
     }
-    Some((energy, fuel, links))
+
+    let mut ramps = BTreeMap::new();
+    if is_v3 && idx < bytes.len() {
+        let r_count = read_u32(bytes, &mut idx)? as usize;
+        if r_count > 65_536 {
+            return None;
+        }
+        for _ in 0..r_count {
+            let helm_pos = [
+                read_i32(bytes, &mut idx)?,
+                read_i32(bytes, &mut idx)?,
+                read_i32(bytes, &mut idx)?,
+            ];
+            let pct = read_u8(bytes, &mut idx)?.clamp(1, 100);
+            ramps.insert(helm_pos, pct);
+        }
+    }
+    Some((energy, fuel, links, ramps))
 }

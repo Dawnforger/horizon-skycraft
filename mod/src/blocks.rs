@@ -470,6 +470,7 @@ pub fn launch_vessel(
     let ship_id = state.new_ship_id(host);
     let pose = VesselPose::at_block(helm_pos, 0.0);
     let mut flight = FlightState::from_stats(f64::from(helm_pos[1]), &assembly.stats);
+    flight.ramp_rate_pct_per_sec = state.take_docked_ramp(helm_pos);
 
     // Transfer stored energy, steam fuel, and Helm Signal Links from docked blocks into FlightState.
     let mut total_fe = 0u64;
@@ -570,7 +571,7 @@ pub fn snap_dock_vessel(
         return Err("Level not loaded".to_owned());
     };
 
-    let (anchor_cell, mut pose, blocks, mut remaining_fe, mut remaining_fuel, mut signal_links) = {
+    let (anchor_cell, mut pose, blocks, mut remaining_fe, mut remaining_fuel, mut signal_links, ramp_rate) = {
         let map = lock(&state.vessels);
         let Some(v) = map.get(ship_id) else {
             return Err("Ship not found".to_owned());
@@ -582,6 +583,7 @@ pub fn snap_dock_vessel(
             v.record.flight.energy_fe,
             v.record.flight.fuel_ticks,
             v.record.signal_links.clone(),
+            v.record.flight.ramp_rate_pct_per_sec,
         )
     };
 
@@ -708,6 +710,7 @@ pub fn snap_dock_vessel(
         }
         state.set_docked_links(dock_origin, signal_links);
     }
+    state.set_docked_ramp(dock_origin, ramp_rate);
     state.save_docked_state();
 
     state.remove_after_dock(ship_id);
@@ -865,6 +868,8 @@ pub fn snapshot_for_helm(
             capacitor_count: r.stats.capacitor_count,
             max_thruster_tier: r.stats.max_thruster_tier,
             signal_links: r.signal_links.clone(),
+            ramp_rate_pct_per_sec: r.flight.ramp_rate_pct_per_sec,
+            thrust_output: r.flight.thrust_output.max(r.flight.vertical_output),
         };
     }
 
@@ -920,6 +925,8 @@ pub fn snapshot_for_helm(
                 capacitor_count: st.capacitor_count,
                 max_thruster_tier: st.max_thruster_tier,
                 signal_links: state.get_docked_links(helm_pos),
+                ramp_rate_pct_per_sec: state.get_docked_ramp(helm_pos),
+                thrust_output: 0.0,
             }
         }
         Err(e) => HelmSnapshot {

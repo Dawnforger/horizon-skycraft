@@ -60,6 +60,8 @@ pub struct HelmSnapshot {
     pub capacitor_count: usize,
     pub max_thruster_tier: u8,
     pub signal_links: Vec<SignalLinkEntry>,
+    pub ramp_rate_pct_per_sec: u8,
+    pub thrust_output: f64,
 }
 
 impl HelmSnapshot {
@@ -94,6 +96,8 @@ impl HelmSnapshot {
         push(&mut s, &self.capacitor_count.to_string());
         push(&mut s, &self.max_thruster_tier.to_string());
         push(&mut s, &encode_signal_links(&self.signal_links));
+        push(&mut s, &self.ramp_rate_pct_per_sec.clamp(1, 100).to_string());
+        push(&mut s, &format!("{:.3}", self.thrust_output.clamp(0.0, 1.0)));
         PayloadBytes(s.into_bytes())
     }
 
@@ -126,6 +130,16 @@ impl HelmSnapshot {
             .get(22)
             .map(|raw| decode_signal_links(raw))
             .unwrap_or_default();
+        let ramp_rate_pct_per_sec = fields
+            .get(23)
+            .and_then(|v| v.parse::<u8>().ok())
+            .map(|v| v.clamp(1, 100))
+            .unwrap_or(100);
+        let thrust_output = fields
+            .get(24)
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|v| v.clamp(0.0, 1.0))
+            .unwrap_or(0.0);
         Some(Self {
             ship_id: fields[0].to_owned(),
             helm_pos,
@@ -150,6 +164,8 @@ impl HelmSnapshot {
             capacitor_count,
             max_thruster_tier,
             signal_links,
+            ramp_rate_pct_per_sec,
+            thrust_output,
         })
     }
 }
@@ -286,6 +302,11 @@ pub enum HelmAction {
         ship_id: String,
         slot: u8,
     },
+    SetRampRate {
+        helm_pos: [i32; 3],
+        ship_id: String,
+        pct_per_sec: u8,
+    },
 }
 
 impl HelmAction {
@@ -322,6 +343,15 @@ impl HelmAction {
             }
             Self::TriggerLink { helm_pos, ship_id, slot } => {
                 format!("T,{},{},{},{slot},{ship_id}", helm_pos[0], helm_pos[1], helm_pos[2])
+            }
+            Self::SetRampRate { helm_pos, ship_id, pct_per_sec } => {
+                format!(
+                    "A,{},{},{},{},{ship_id}",
+                    helm_pos[0],
+                    helm_pos[1],
+                    helm_pos[2],
+                    (*pct_per_sec).clamp(1, 100)
+                )
             }
         };
         PayloadBytes(s.into_bytes())
@@ -369,6 +399,11 @@ impl HelmAction {
             "T" => Some(Self::TriggerLink {
                 helm_pos: [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?],
                 slot: p.next()?.parse().ok()?,
+                ship_id: p.next().unwrap_or("").to_owned(),
+            }),
+            "A" => Some(Self::SetRampRate {
+                helm_pos: [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?],
+                pct_per_sec: p.next()?.parse::<u8>().ok()?.clamp(1, 100),
                 ship_id: p.next().unwrap_or("").to_owned(),
             }),
             _ => None,

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::io;
 
 const RECORD_MAGIC: [u8; 4] = *b"SHP1";
-const RECORD_VERSION: u16 = 2;
+const RECORD_VERSION: u16 = 3;
 
 /// Complete world-level persistent record of an active flying airship or starship.
 #[derive(Clone, Debug, PartialEq)]
@@ -147,17 +147,22 @@ impl VesselRecord {
             out.push(link.mode.as_u8());
             out.push(u8::from(link.active));
         }
+
+        // v3 tail: per-vessel thruster ramp rate and live spool state.
+        out.push(self.flight.ramp_rate_pct_per_sec.clamp(1, 100));
+        out.extend_from_slice(&self.flight.thrust_output.to_le_bytes());
+        out.extend_from_slice(&self.flight.vertical_output.to_le_bytes());
         Ok(out)
     }
 
-    /// Decodes a vessel record from bytes produced by [`Self::encode`] (supports v1 and v2).
+    /// Decodes a vessel record from bytes produced by [`Self::encode`] (supports v1, v2, and v3).
     pub fn decode(bytes: &[u8]) -> io::Result<Self> {
         let mut c = Cursor::new(bytes);
         if c.take_arr::<4>()? != RECORD_MAGIC {
             return Err(invalid("bad vessel magic"));
         }
         let ver = c.take_u16()?;
-        if ver != 1 && ver != RECORD_VERSION {
+        if ver == 0 || ver > RECORD_VERSION {
             return Err(invalid("unsupported vessel record version"));
         }
 
@@ -185,6 +190,9 @@ impl VesselRecord {
             energy_fe: c.take_u64()?,
             energy_capacity_fe: c.take_u64()?,
             propeller_spin_deg: c.take_f32()?,
+            ramp_rate_pct_per_sec: 100,
+            thrust_output: 0.0,
+            vertical_output: 0.0,
         };
         let hover_lock = c.take_u8()? != 0;
 
@@ -294,6 +302,12 @@ impl VesselRecord {
                 });
             }
             rec.signal_links = links;
+        }
+
+        if ver >= 3 && c.pos < bytes.len() {
+            rec.flight.ramp_rate_pct_per_sec = c.take_u8()?.clamp(1, 100);
+            rec.flight.thrust_output = c.take_f64()?.clamp(0.0, 1.0);
+            rec.flight.vertical_output = c.take_f64()?.clamp(0.0, 1.0);
         }
         Ok(rec)
     }

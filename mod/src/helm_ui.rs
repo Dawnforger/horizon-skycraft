@@ -46,6 +46,7 @@ enum UiAction {
     BindLink(u8),
     ModeLink(u8),
     TriggerLink(u8),
+    SetRamp(u8),
 }
 
 static CURRENT: Mutex<Option<HelmSnapshot>> = Mutex::new(None);
@@ -103,8 +104,49 @@ fn layout_buttons(panel: Rect, snap: &HelmSnapshot) -> Vec<Button<UiAction>> {
         Tab::Flight => {
             let bx = panel.x + 12.0;
             let bw = (panel.w - 30.0) * 0.5;
-            let row1_y = panel.y + 158.0;
-            let row2_y = panel.y + 182.0;
+
+            // Ramp rate tuning buttons (`1%/s` to `100` instant full-on).
+            let cur_ramp = snap.ramp_rate_pct_per_sec.clamp(1, 100);
+            let ramp_y = panel.y + 130.0;
+            let rb_start = panel.x + panel.w - 156.0;
+            btns.push(Button::new(
+                Rect::new(rb_start, ramp_y, 28.0, 16.0),
+                "-10",
+                cur_ramp > 1,
+                false,
+                UiAction::SetRamp(cur_ramp.saturating_sub(10).max(1)),
+            ));
+            btns.push(Button::new(
+                Rect::new(rb_start + 30.0, ramp_y, 24.0, 16.0),
+                "-1",
+                cur_ramp > 1,
+                false,
+                UiAction::SetRamp(cur_ramp.saturating_sub(1).max(1)),
+            ));
+            btns.push(Button::new(
+                Rect::new(rb_start + 56.0, ramp_y, 24.0, 16.0),
+                "+1",
+                cur_ramp < 100,
+                false,
+                UiAction::SetRamp(cur_ramp.saturating_add(1).min(100)),
+            ));
+            btns.push(Button::new(
+                Rect::new(rb_start + 82.0, ramp_y, 28.0, 16.0),
+                "+10",
+                cur_ramp < 100,
+                false,
+                UiAction::SetRamp(cur_ramp.saturating_add(10).min(100)),
+            ));
+            btns.push(Button::new(
+                Rect::new(rb_start + 112.0, ramp_y, 32.0, 16.0),
+                "FULL",
+                cur_ramp < 100,
+                cur_ramp == 100,
+                UiAction::SetRamp(100),
+            ));
+
+            let row1_y = panel.y + 168.0;
+            let row2_y = panel.y + 190.0;
             let launch_label = if snap.flying { "In Flight" } else { "Launch Ship" };
             let pilot_label = if snap.piloting { "Release Helm" } else { "Take Helm" };
             let hover_label = if snap.hover_lock { "Hover: ON" } else { "Hover: OFF" };
@@ -143,7 +185,7 @@ fn layout_buttons(panel: Rect, snap: &HelmSnapshot) -> Vec<Button<UiAction>> {
                 let count = snap.signal_links.len().min(MAX_SIGNAL_LINKS);
                 let qgap = 4.0;
                 let qw = (panel.w - 24.0 - qgap * (count as f32 - 1.0)) / count as f32;
-                let qy = panel.y + 210.0;
+                let qy = panel.y + 214.0;
                 for (i, link) in snap.signal_links.iter().take(MAX_SIGNAL_LINKS).enumerate() {
                     let lbl = format!("[{}]", keybinds::short_key_label(&link.key));
                     btns.push(Button::new(
@@ -398,9 +440,23 @@ fn render_flight_tab(
         false,
     );
 
+    // Ramp rate control label + live spool indicator.
+    let ramp_label = if snap.ramp_rate_pct_per_sec >= 100 {
+        "Ramp: FULL (instant)".to_owned()
+    } else if snap.flying {
+        format!(
+            "Ramp: {}%/s  ({:.0}%)",
+            snap.ramp_rate_pct_per_sec,
+            snap.thrust_output * 100.0
+        )
+    } else {
+        format!("Ramp: {}%/s (1-100)", snap.ramp_rate_pct_per_sec)
+    };
+    draw.text(&ramp_label, [panel.x + 12.0, panel.y + 134.0], pal.text, false);
+
     // Status line.
     let status_color = if snap.can_fly { pal.gauge_ok } else { pal.gauge_warn };
-    draw.text(&snap.message, [panel.x + 12.0, panel.y + 135.0], status_color, false);
+    draw.text(&snap.message, [panel.x + 12.0, panel.y + 153.0], status_color, false);
 }
 
 fn render_controls_tab(
@@ -511,9 +567,15 @@ pub fn render_flight_hud(draw: &mut dyn DrawContext, corners: &mut Corners) {
     draw.text(cabin_lbl, [x + 108.0, y + 33.0], cabin_col, true);
 
     let binds = keybinds::snapshot();
+    let spool_pct = (v.thrust_output * 100.0).round() as i32;
+    let ramp_tag = if v.ramp_rate_pct_per_sec >= 100 {
+        "FULL".to_owned()
+    } else {
+        format!("{}%/s", v.ramp_rate_pct_per_sec)
+    };
     draw.text(
         &format!(
-            "Fuel {}t • {}/{}/{}/{}",
+            "Spool {spool_pct}% ({ramp_tag}) • {}t • {}/{}/{}/{}",
             v.fuel_ticks,
             keybinds::short_key_label(&binds.forward),
             keybinds::short_key_label(&binds.backward),
@@ -634,6 +696,17 @@ pub fn handle_click(host: &dyn ClientHost, screen: &ScreenView<'_>) -> bool {
             ship_id: snap.ship_id,
             slot,
         }),
+        UiAction::SetRamp(pct) => {
+            let clamped = pct.clamp(1, 100);
+            if let Some(cur) = lock(&CURRENT).as_mut() {
+                cur.ramp_rate_pct_per_sec = clamped;
+            }
+            lock(&OUTBOX).push(HelmAction::SetRampRate {
+                helm_pos: snap.helm_pos,
+                ship_id: snap.ship_id,
+                pct_per_sec: clamped,
+            });
+        }
     }
     true
 }

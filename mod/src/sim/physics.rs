@@ -93,7 +93,7 @@ impl PilotInput {
     }
 }
 
-/// Dynamic motion and fuel state of an active vessel.
+/// Dynamic motion, energy, and thruster spool state of an active vessel.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FlightState {
     pub vel: [f64; 3],
@@ -103,6 +103,12 @@ pub struct FlightState {
     pub energy_fe: u64,
     pub energy_capacity_fe: u64,
     pub propeller_spin_deg: f32,
+    /// Configured thruster spool-up rate in `% / second` (`1..=99` ramps smoothly, `100` = instant full on).
+    pub ramp_rate_pct_per_sec: u8,
+    /// Current spooled horizontal thrust output (`0.0..=1.0`).
+    pub thrust_output: f64,
+    /// Current spooled vertical rocket thrust output (`0.0..=1.0`).
+    pub vertical_output: f64,
 }
 
 impl FlightState {
@@ -116,6 +122,9 @@ impl FlightState {
             energy_fe: 0,
             energy_capacity_fe: vessel::THRUSTER_FE * thruster_count.max(1) as u64,
             propeller_spin_deg: 0.0,
+            ramp_rate_pct_per_sec: 100,
+            thrust_output: 0.0,
+            vertical_output: 0.0,
         }
     }
 
@@ -134,11 +143,40 @@ impl FlightState {
             energy_fe: 0,
             energy_capacity_fe: cap,
             propeller_spin_deg: 0.0,
+            ramp_rate_pct_per_sec: 100,
+            thrust_output: 0.0,
+            vertical_output: 0.0,
         }
+    }
+
+    /// Updates the vessel's thruster ramp rate, clamped to `1..=100` (`100` = instant full on).
+    #[allow(dead_code)] // Called by tests/logic and Helm ramp controls.
+    pub fn set_ramp_rate(&mut self, pct_per_sec: u8) {
+        self.ramp_rate_pct_per_sec = pct_per_sec.clamp(1, 100);
     }
 
     pub fn horizontal_speed(&self) -> f64 {
         (self.vel[0] * self.vel[0] + self.vel[2] * self.vel[2]).sqrt()
+    }
+}
+
+/// Computes the per-tick spool increment from a `1..=100` `% / second` ramp rate (`100` = instant).
+fn ramp_step_per_tick(pct_per_sec: u8) -> f64 {
+    let clamped = pct_per_sec.clamp(1, 100);
+    if clamped >= 100 {
+        1.0
+    } else {
+        (f64::from(clamped) / 100.0) * DT
+    }
+}
+
+/// Moves `current` smoothly toward `target` (spool-down fades 4× faster than slow ramp-up for safe stopping).
+fn advance_spool(current: f64, target: f64, ramp_up_step: f64) -> f64 {
+    if target > current {
+        (current + ramp_up_step).min(target)
+    } else {
+        let down_step = (ramp_up_step * 4.0).max(0.05);
+        (current - down_step).max(target)
     }
 }
 
@@ -175,14 +213,20 @@ where
     let rho = vessel::atmosphere_density(pose.pos[1]);
     let gravity_scale = 1.0 - ((pose.pos[1] - vessel::THIN_ATMO_Y) / (vessel::KARMAN_Y - vessel::THIN_ATMO_Y)).clamp(0.0, 1.0);
 
+    // Advance horizontal thruster spool based on configured ramp rate (1..=99%/s, 100 = instant).
+    let ramp_step = ramp_step_per_tick(state.ramp_rate_pct_per_sec);
+    let h_target = if input.throttle != 0 { 1.0 } else { 0.0 };
+    state.thrust_output = advance_spool(state.thrust_output, h_target, ramp_step);
+
     // Determine available horizontal thrust and consume fuel/FE proportionately.
     let mut active_thrust = 0.0;
     let mut fuel_consumed = 0u64;
     let mut energy_consumed_fe = 0u64;
 
-    if input.throttle != 0 {
+    if input.throttle != 0 && state.thrust_output > 0.0 {
+        let spool = state.thrust_output;
         if stats.propeller_count > 0 && rho > 0.0 {
-            let prop_thrust = stats.atmo_thrust * rho;
+            let prop_thrust = stats.atmo_thrust * rho * spool;
             // Propellers run on steam boiler fuel when available, or light manual cruise (40%) otherwise.
             if state.fuel_ticks > 0 {
                 let burn = stats.propeller_count as u64;
@@ -195,11 +239,11 @@ where
             }
         }
         if stats.thruster_count > 0 && stats.vacuum_thrust > 0.0 {
-            let fe_cost = stats.horiz_fe_per_tick.max(1);
+            let fe_cost = ((stats.horiz_fe_per_tick as f64 * spool).ceil() as u64).max(1);
             if state.energy_fe >= fe_cost {
                 state.energy_fe -= fe_cost;
                 energy_consumed_fe += fe_cost;
-                active_thrust += stats.vacuum_thrust;
+                active_thrust += stats.vacuum_thrust * spool;
             }
         }
     }
@@ -243,13 +287,17 @@ where
     let need_rocket_lift = stats.vertical_thrust > 0.0
         && (input.climb > 0
             || (gravity_scale > 0.05 && (effective_buoyancy < weight || input.hover_lock)));
+    let v_target = if need_rocket_lift { 1.0 } else { 0.0 };
+    state.vertical_output = advance_spool(state.vertical_output, v_target, ramp_step);
+
     let mut rocket_lift = 0.0;
-    if need_rocket_lift {
-        let v_cost = stats.vert_fe_per_tick.max(1);
+    if need_rocket_lift && state.vertical_output > 0.0 {
+        let v_spool = state.vertical_output;
+        let v_cost = ((stats.vert_fe_per_tick as f64 * v_spool).ceil() as u64).max(1);
         if state.energy_fe >= v_cost {
             state.energy_fe -= v_cost;
             energy_consumed_fe += v_cost;
-            rocket_lift = stats.vertical_thrust;
+            rocket_lift = stats.vertical_thrust * v_spool;
         }
     }
 
@@ -369,9 +417,11 @@ where
     let target_pitch = (state.vel[1] * 14.0).clamp(-6.0, 6.0) as f32;
     pose.pitch_deg = pose.pitch_deg * 0.8 + target_pitch * 0.2;
 
-    // Propeller animation speed.
+    // Propeller / gyro animation speed scales smoothly with live spool output.
+    let vis_spool = state.thrust_output.max(state.vertical_output) as f32;
     let spin_rate = if powered_propulsion {
-        28.0 * f32::from(input.throttle)
+        let dir = if input.throttle < 0 { -1.0 } else { 1.0 };
+        28.0 * dir * vis_spool.max(0.2)
     } else if input.hover_lock {
         6.0
     } else {

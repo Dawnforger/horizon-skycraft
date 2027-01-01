@@ -214,6 +214,26 @@ impl IPayloadHandler for HelmActionServer {
             HelmAction::TriggerLink { helm_pos, ship_id, slot } => {
                 signal::trigger_link(&self.0, host, player_id, helm_pos, &ship_id, slot);
             }
+            HelmAction::SetRampRate { helm_pos, ship_id, pct_per_sec } => {
+                let clamped = pct_per_sec.clamp(1, 100);
+                if !ship_id.is_empty() {
+                    if let Some(v) = lock(&self.0.vessels).get_mut(&ship_id) {
+                        v.record.flight.ramp_rate_pct_per_sec = clamped;
+                        v.dirty = true;
+                    }
+                    self.0.flush_one(&ship_id);
+                } else {
+                    self.0.set_docked_ramp(helm_pos, clamped);
+                    self.0.save_docked_state();
+                }
+                if let Some(player) = host.player(player_id)
+                    && let Some(level) = player.level(host)
+                {
+                    let sid = (!ship_id.is_empty()).then_some(ship_id.as_str());
+                    let snap = blocks::snapshot_for_helm(&self.0, host, level, helm_pos, sid);
+                    blocks::send_helm_snapshot(host, player_id, &snap);
+                }
+            }
         }
         Ok(())
     }
@@ -650,6 +670,8 @@ mod payload_tests {
             capacitor_count: 1,
             max_thruster_tier: 2,
             signal_links: vec![link],
+            ramp_rate_pct_per_sec: 25,
+            thrust_output: 0.625,
         };
         let encoded = snap.to_payload();
         let decoded = HelmSnapshot::from_payload(&encoded.0).unwrap();
@@ -668,6 +690,7 @@ mod payload_tests {
             },
             HelmAction::ToggleLinkMode { helm_pos: [1, 2, 3], ship_id: String::new(), slot: 1 },
             HelmAction::TriggerLink { helm_pos: [1, 2, 3], ship_id: "ship-1".to_owned(), slot: 0 },
+            HelmAction::SetRampRate { helm_pos: [1, 2, 3], ship_id: "ship-1".to_owned(), pct_per_sec: 25 },
         ] {
             assert_eq!(HelmAction::from_payload(&act.to_payload().0), Some(act));
         }
@@ -712,6 +735,15 @@ mod payload_tests {
         assert_eq!(de, energy);
         assert_eq!(df, fuel);
         assert_eq!(dl, links);
+
+        let mut ramps = std::collections::BTreeMap::new();
+        ramps.insert([10, 81, -4], 15u8);
+        let v3 = world_store::encode_docked_state_v3(&energy, &fuel, &links, &ramps);
+        let (de3, df3, dl3, dr3) = world_store::decode_docked_state_v3(&v3).unwrap();
+        assert_eq!(de3, energy);
+        assert_eq!(df3, fuel);
+        assert_eq!(dl3, links);
+        assert_eq!(dr3, ramps);
     }
 
     #[test]
