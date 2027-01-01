@@ -390,9 +390,12 @@ impl Hooks for SkycraftMod {
             }
         });
 
-        // Interactive blocks.
+        // Interactive & directional blocks.
         let helm_key = r.block_key(sim::vessel::ID_HELM);
         r.block_part(helm_key, blocks::ShipHelmPart(s.clone()));
+
+        let propeller_key = r.block_key(sim::vessel::ID_PROPELLER);
+        r.block_part(propeller_key, blocks::ShipPropellerPart);
 
         let boiler_key = r.block_key(blocks::ID_BOILER);
         r.block_part(boiler_key, blocks::SteamBoilerPart(s.clone()));
@@ -404,6 +407,7 @@ impl Hooks for SkycraftMod {
                 state: s.clone(),
                 capacity: sim::vessel::THRUSTER_FE,
                 label: "Aether Thruster",
+                directional_6way: true,
             },
         );
 
@@ -414,6 +418,7 @@ impl Hooks for SkycraftMod {
                 state: s.clone(),
                 capacity: sim::vessel::SPEC_ION_THRUSTER.capacity_fe,
                 label: "Ion Thruster",
+                directional_6way: true,
             },
         );
 
@@ -424,6 +429,7 @@ impl Hooks for SkycraftMod {
                 state: s.clone(),
                 capacity: sim::vessel::SPEC_PLASMA_THRUSTER.capacity_fe,
                 label: "Plasma Thruster",
+                directional_6way: true,
             },
         );
 
@@ -434,11 +440,15 @@ impl Hooks for SkycraftMod {
                 state: s.clone(),
                 capacity: sim::vessel::CAPACITOR_FE,
                 label: "Aether Capacitor",
+                directional_6way: false,
             },
         );
 
         let pulse_key = r.block_key(sim::vessel::ID_SIGNAL_PULSE);
         r.block_part(pulse_key, signal::SignalPulseBlockPart);
+
+        let wrench_item = r.item_key(blocks::ITEM_WRENCH);
+        r.item_part(wrench_item, blocks::ShipwrightWrenchItemPart);
 
         let link_item = r.item_key(sim::vessel::ITEM_SIGNAL_LINK);
         r.item_part(link_item, signal::SignalLinkItemPart);
@@ -467,17 +477,26 @@ impl Hooks for SkycraftMod {
         let Some(stack) = event.click.stack else {
             return Flow::Continue;
         };
-        if stack.item().id(server) != sim::vessel::ITEM_SIGNAL_LINK {
+        let held_id = stack.item().id(server);
+        if held_id == sim::vessel::ITEM_SIGNAL_LINK {
+            let Some(player) = server.player(event.click.player) else {
+                return Flow::Continue;
+            };
+            if player.entity().is_shift_key_down(server) != Some(true) {
+                return Flow::Continue;
+            }
+            let face = event.click.hit.face;
+            if signal::bind_held_link(server, event.click.player, event.click.pos, face) {
+                *event.use_block = TriState::False;
+                *event.use_item = TriState::False;
+                *event.cancellation_result = InteractionResult::Success;
+                return Flow::Cancel;
+            }
             return Flow::Continue;
         }
-        let Some(player) = server.player(event.click.player) else {
-            return Flow::Continue;
-        };
-        if player.entity().is_shift_key_down(server) != Some(true) {
-            return Flow::Continue;
-        }
-        let face = event.click.hit.face;
-        if signal::bind_held_link(server, event.click.player, event.click.pos, face) {
+        if held_id == blocks::ITEM_WRENCH
+            && blocks::try_wrench_click(server, event.click.player, event.click.pos)
+        {
             *event.use_block = TriState::False;
             *event.use_item = TriState::False;
             *event.cancellation_result = InteractionResult::Success;

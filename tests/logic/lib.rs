@@ -1263,4 +1263,58 @@ mod tests {
         assert!((decoded.flight.thrust_output - 0.42).abs() < 1e-9);
         assert!((decoded.flight.vertical_output - 0.78).abs() < 1e-9);
     }
+
+    #[test]
+    fn directional_block_classification_matches_blockstates() {
+        use vessel::FacingKind;
+        assert_eq!(vessel::directional_block_kind(vessel::ID_HELM), Some(FacingKind::Horizontal));
+        assert_eq!(vessel::directional_block_kind(vessel::ID_BOILER), Some(FacingKind::Horizontal));
+        assert_eq!(vessel::directional_block_kind(vessel::ID_PROPELLER), Some(FacingKind::SixWay));
+        assert_eq!(vessel::directional_block_kind(vessel::ID_THRUSTER), Some(FacingKind::SixWay));
+        assert_eq!(vessel::directional_block_kind(vessel::ID_ION_THRUSTER), Some(FacingKind::SixWay));
+        assert_eq!(vessel::directional_block_kind(vessel::ID_PLASMA_THRUSTER), Some(FacingKind::SixWay));
+        assert_eq!(vessel::directional_block_kind(vessel::ID_BALLOON), None);
+        assert_eq!(vessel::directional_block_kind(vessel::ID_CAPACITOR), None);
+        assert_eq!(vessel::directional_block_kind(vessel::ID_GYRO), None);
+        assert_eq!(vessel::directional_block_kind("minecraft:oak_planks"), None);
+    }
+
+    #[test]
+    fn placement_facing_detects_yaw_and_pitch_correctly() {
+        // Horizontal: faces toward placing player (opposite of look direction).
+        assert_eq!(vessel::horizontal_facing_from_yaw(0.0), "north");
+        assert_eq!(vessel::horizontal_facing_from_yaw(90.0), "east");
+        assert_eq!(vessel::horizontal_facing_from_yaw(180.0), "south");
+        assert_eq!(vessel::horizontal_facing_from_yaw(-90.0), "west");
+        assert_eq!(vessel::horizontal_facing_from_yaw(270.0), "west");
+        assert_eq!(vessel::horizontal_facing_from_yaw(f32::NAN), "north");
+
+        // 6-way look: steep down (+pitch) -> faces up; steep up (-pitch) -> faces down.
+        assert_eq!(vessel::six_way_facing_from_look(0.0, 60.0), "up");
+        assert_eq!(vessel::six_way_facing_from_look(90.0, -60.0), "down");
+        assert_eq!(vessel::six_way_facing_from_look(180.0, 10.0), "south");
+    }
+
+    #[test]
+    fn wrench_rotation_cycles_4way_and_6way_forward_and_reverse() {
+        use vessel::FacingKind;
+        let mut dir = "north";
+        let mut seq4 = Vec::new();
+        for _ in 0..4 {
+            dir = vessel::next_wrench_facing(dir, FacingKind::Horizontal, false);
+            seq4.push(dir);
+        }
+        assert_eq!(seq4, ["east", "south", "west", "north"]);
+        assert_eq!(vessel::next_wrench_facing("north", FacingKind::Horizontal, true), "west");
+
+        let mut dir6 = "north";
+        let mut seq6 = Vec::new();
+        for _ in 0..6 {
+            dir6 = vessel::next_wrench_facing(dir6, FacingKind::SixWay, false);
+            seq6.push(dir6);
+        }
+        assert_eq!(seq6, ["east", "south", "west", "up", "down", "north"]);
+        assert_eq!(vessel::next_wrench_facing("north", FacingKind::SixWay, true), "down");
+        assert_eq!(vessel::next_wrench_facing("down", FacingKind::SixWay, true), "up");
+    }
 }

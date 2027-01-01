@@ -6,14 +6,15 @@ use crate::sim::persistence::VesselRecord;
 use crate::sim::physics::{self, FlightState, PilotInput, VesselPose};
 use crate::sim::vessel::{
     self, CAPACITOR_FE, ID_ANCHOR, ID_CAPACITOR, ID_HELM, ID_ION_THRUSTER, ID_PLASMA_THRUSTER,
-    SampledBlock, THRUSTER_FE, VesselStats, assemble_hull,
+    ID_PROPELLER, SampledBlock, THRUSTER_FE, VesselStats, assemble_hull,
 };
 use crate::world_store::SkycraftState;
 use mod_api::{
     BlockEntityPart, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
-    BlockEntityTickEvent, BlockEntityTicksEvent, BlockPart, BlockShapeKind, BlockUpdateFlags,
-    ClientHost, Direction, EnergyHandler, Host, HostBlockStates, InteractionResult, LevelRef,
-    ServerHost, Tag, Text, Transaction, UseItemOnEvent, UseWithoutItemEvent,
+    BlockEntityTickEvent, BlockEntityTicksEvent, BlockPart, BlockShapeKind, BlockState,
+    BlockUpdateFlags, ClientHost, Direction, EnergyHandler, Host, HostBlockStates,
+    InteractionResult, ItemPart, LevelHost, LevelRef, ServerHost, StateForPlacementEvent, Tag,
+    Text, TooltipEvent, Transaction, UseItemOnEvent, UseWithoutItemEvent,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -43,11 +44,176 @@ fn hand_fuel_gain(item_id: &str) -> Option<u64> {
     }
 }
 
+/// Converts a Horizon `Direction` to its lowercase `facing` blockstate property value.
+pub fn direction_to_facing(dir: Direction) -> &'static str {
+    match dir {
+        Direction::North => "north",
+        Direction::East => "east",
+        Direction::South => "south",
+        Direction::West => "west",
+        Direction::Up => "up",
+        Direction::Down => "down",
+    }
+}
+
+fn friendly_block_name(block_id: &str) -> &'static str {
+    match block_id {
+        ID_HELM => "Ship Helm",
+        ID_BOILER => "Steam Boiler",
+        ID_PROPELLER => "Ship Propeller",
+        ID_THRUSTER => "Aether Thruster",
+        ID_ION_THRUSTER => "Ion Thruster",
+        ID_PLASMA_THRUSTER => "Plasma Thruster",
+        _ => "Block",
+    }
+}
+
+fn six_way_placement_state(
+    level: &dyn LevelHost,
+    event: &StateForPlacementEvent,
+) -> Option<Option<BlockState>> {
+    let facing = if event.context.sneaking {
+        vessel::six_way_facing_from_look(event.context.yaw, event.context.pitch)
+    } else {
+        direction_to_facing(event.context.face)
+    };
+    Some(Some(level.state_with_property(event.state, "facing", facing)?))
+}
+
+fn horizontal_placement_state(
+    level: &dyn LevelHost,
+    event: &StateForPlacementEvent,
+) -> Option<Option<BlockState>> {
+    let facing = vessel::horizontal_facing_from_yaw(event.context.yaw);
+    Some(Some(level.state_with_property(event.state, "facing", facing)?))
+}
+
+/// Handles a main-hand right-click with `skycraft:shipwright_wrench` on any directional Skycraft block.
+///
+/// - Right-click `skycraft:ship_helm` (not sneaking): dry-run hull scan.
+/// - Shift+Right-click `skycraft:ship_helm`: rotate 4-way facing.
+/// - Right-click any other directional Skycraft block: cycle facing forward (`Shift` reverses).
+pub fn try_wrench_click(
+    host: &mut dyn ServerHost,
+    player_id: u128,
+    pos: [i32; 3],
+) -> bool {
+    let Some(player) = host.player(player_id) else {
+        return false;
+    };
+    let Some(level) = player.level(host) else {
+        return false;
+    };
+    let Some(st) = level.block_state(host, pos) else {
+        return false;
+    };
+    let Some(raw) = host.block_state_string(st) else {
+        return false;
+    };
+    let (block_id, mut props) = parse_state_string(&raw);
+    let Some(kind) = vessel::directional_block_kind(&block_id) else {
+        return false;
+    };
+    let sneaking = player.entity().is_shift_key_down(host) == Some(true);
+
+    // Non-sneaking click on the Ship Helm keeps the classic dry-run hull diagnostic scan.
+    if block_id == ID_HELM && !sneaking {
+        let msg = match scan_world_hull(host, level, pos) {
+            Ok(res) => format!(
+                "Skycraft Scan: {} blocks | Lift {:.1}/{:.1} | Thrust {:.0} | {}",
+                res.stats.block_count,
+                res.stats.lift_capacity,
+                res.stats.mass,
+                res.stats.forward_thrust,
+                res.stats.readiness_summary()
+            ),
+            Err(e) => format!("Skycraft Scan failed: {e}"),
+        };
+        let _ = player.tell(host, Text::literal(msg));
+        return true;
+    }
+
+    if player.may_interact(host, pos) == Some(false) {
+        let _ = player.tell(host, Text::literal("No permission to rotate block here."));
+        return true;
+    }
+
+    let current_facing = props.get("facing").map(String::as_str).unwrap_or("north");
+    // For the Helm, sneaking is the rotate modifier itself, so always rotate forward.
+    let reverse = sneaking && block_id != ID_HELM;
+    let next_facing = vessel::next_wrench_facing(current_facing, kind, reverse);
+    props.insert("facing".to_owned(), next_facing.to_owned());
+
+    let joined: Vec<String> = props.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    let state_str = format!("{block_id}[{}]", joined.join(","));
+    let Some(next_state) = host.block_state_id(&state_str) else {
+        return false;
+    };
+    let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
+    let _ = level.set_block(host, pos, next_state, flags);
+
+    let name = friendly_block_name(&block_id);
+    let note = if vessel::thruster_spec(&block_id).is_some() {
+        if next_facing == "down" {
+            " (VTOL lift)"
+        } else {
+            " (horizontal thrust)"
+        }
+    } else {
+        ""
+    };
+    let _ = player.tell(host, Text::literal(format!("{name} -> {next_facing}{note}")));
+    true
+}
+
+/// ItemPart attached to `skycraft:shipwright_wrench` for clear usage tooltips.
+pub struct ShipwrightWrenchItemPart;
+
+#[mod_api::horizon_part]
+impl ItemPart for ShipwrightWrenchItemPart {
+    fn tooltip(&self, _host: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
+        event.lines.push((
+            Text::literal("Right-Click: Rotate directional ship blocks"),
+            0xFF5CE1E6,
+        ));
+        event.lines.push((
+            Text::literal("Shift+Right-Click: Reverse rotate (or rotate Helm)"),
+            0xFFB8C4D4,
+        ));
+        event.lines.push((
+            Text::literal("Right-Click Ship Helm: Dry-run hull scan"),
+            0xFFE3BD62,
+        ));
+    }
+}
+
+/// BlockPart attached to `skycraft:ship_propeller` for 6-way directional placement.
+pub struct ShipPropellerPart;
+
+#[mod_api::horizon_part]
+impl BlockPart for ShipPropellerPart {
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut StateForPlacementEvent,
+    ) -> Option<Option<BlockState>> {
+        six_way_placement_state(level, event)
+    }
+}
+
 /// BlockPart attached to `skycraft:ship_helm`.
 pub struct ShipHelmPart(pub Arc<SkycraftState>);
 
 #[mod_api::horizon_part]
 impl BlockPart for ShipHelmPart {
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut StateForPlacementEvent,
+    ) -> Option<Option<BlockState>> {
+        horizontal_placement_state(level, event)
+    }
+
     fn use_without_item(
         &self,
         host: &mut dyn ServerHost,
@@ -101,16 +267,29 @@ impl BlockPart for ShipHelmPart {
     }
 }
 
-/// BlockPart attached to `skycraft:aether_thruster` and `skycraft:aether_capacitor` for
-/// charge inspection and survival hand-charging (in addition to `ENERGY` cable input).
+/// BlockPart attached to `skycraft:aether_thruster`, `ion_thruster`, `plasma_thruster`, and
+/// `skycraft:aether_capacitor` for placement orientation, charge inspection, and survival
+/// hand-charging (in addition to `ENERGY` cable input).
 pub struct AetherPowerPart {
     pub state: Arc<SkycraftState>,
     pub capacity: u64,
     pub label: &'static str,
+    pub directional_6way: bool,
 }
 
 #[mod_api::horizon_part]
 impl BlockPart for AetherPowerPart {
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut StateForPlacementEvent,
+    ) -> Option<Option<BlockState>> {
+        if !self.directional_6way {
+            return None;
+        }
+        six_way_placement_state(level, event)
+    }
+
     fn use_without_item(
         &self,
         host: &mut dyn ServerHost,
@@ -158,11 +337,19 @@ impl BlockPart for AetherPowerPart {
     }
 }
 
-/// BlockPart attached to `skycraft:steam_boiler` for interactive fueling & lit toggle.
+/// BlockPart attached to `skycraft:steam_boiler` for directional placement, fueling & lit toggle.
 pub struct SteamBoilerPart(pub Arc<SkycraftState>);
 
 #[mod_api::horizon_part]
 impl BlockPart for SteamBoilerPart {
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut StateForPlacementEvent,
+    ) -> Option<Option<BlockState>> {
+        horizontal_placement_state(level, event)
+    }
+
     fn use_item_on(
         &self,
         host: &mut dyn ServerHost,

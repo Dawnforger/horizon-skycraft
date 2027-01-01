@@ -87,6 +87,73 @@ pub fn block_energy_capacity(block_id: &str) -> Option<u64> {
     }
 }
 
+/// Orientation family for directional Skycraft blocks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FacingKind {
+    /// 4 horizontal cardinals (`north`, `east`, `south`, `west`).
+    Horizontal,
+    /// Full 6-way orientation (`north`, `east`, `south`, `west`, `up`, `down`).
+    SixWay,
+}
+
+/// Returns the orientation family of any directional Skycraft block, or `None` if non-directional.
+pub fn directional_block_kind(block_id: &str) -> Option<FacingKind> {
+    match block_id {
+        ID_HELM | ID_BOILER => Some(FacingKind::Horizontal),
+        ID_PROPELLER | ID_THRUSTER | ID_ION_THRUSTER | ID_PLASMA_THRUSTER => {
+            Some(FacingKind::SixWay)
+        }
+        _ => None,
+    }
+}
+
+/// Computes horizontal `facing` toward the placing player from Minecraft yaw degrees
+/// (`0` = looking South -> faces `north`, `90` = West -> `east`, `180` = North -> `south`, `270` = East -> `west`).
+pub fn horizontal_facing_from_yaw(yaw_deg: f32) -> &'static str {
+    if !yaw_deg.is_finite() {
+        return "north";
+    }
+    let norm = yaw_deg.rem_euclid(360.0);
+    match ((norm + 45.0) / 90.0).floor() as i32 % 4 {
+        0 => "north",
+        1 => "east",
+        2 => "south",
+        _ => "west",
+    }
+}
+
+/// Computes 6-way `facing` pointing toward the placing player from yaw and pitch degrees
+/// (Minecraft pitch: `+90` looking straight down -> `up`, `-90` looking straight up -> `down`).
+pub fn six_way_facing_from_look(yaw_deg: f32, pitch_deg: f32) -> &'static str {
+    if pitch_deg.is_finite() {
+        if pitch_deg >= 45.0 {
+            return "up";
+        }
+        if pitch_deg <= -45.0 {
+            return "down";
+        }
+    }
+    horizontal_facing_from_yaw(yaw_deg)
+}
+
+/// Cycles a directional block's `facing` value forward (or backward when `reverse == true`).
+pub fn next_wrench_facing(current: &str, kind: FacingKind, reverse: bool) -> &'static str {
+    const RING_4: [&str; 4] = ["north", "east", "south", "west"];
+    const RING_6: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
+    let ring: &[&str] = match kind {
+        FacingKind::Horizontal => &RING_4,
+        FacingKind::SixWay => &RING_6,
+    };
+    let len = ring.len();
+    let idx = ring.iter().position(|&d| d == current).unwrap_or(0);
+    let next = if reverse {
+        (idx + len - 1) % len
+    } else {
+        (idx + 1) % len
+    };
+    ring[next]
+}
+
 /// Backwards-compatible constants for Tier 1 Aether Thruster & Capacitor.
 #[allow(dead_code)] // Exported constant retained for compatibility with Slice 1/2 callers.
 pub const THRUSTER_VERTICAL_LIFT: f64 = SPEC_AETHER_THRUSTER.vertical_lift;
