@@ -128,12 +128,23 @@ impl FlightState {
         }
     }
 
-    /// Initializes flight energy storage directly from vessel stats (thrusters + capacitors).
+    /// Initializes flight energy storage and hover-equilibrium vertical trim from vessel stats.
     pub fn from_stats(start_y: f64, stats: &VesselStats) -> Self {
         let cap = if stats.energy_capacity_fe > 0 {
             stats.energy_capacity_fe
         } else {
             vessel::THRUSTER_FE
+        };
+        let rho = vessel::atmosphere_density(start_y);
+        let gravity_scale = 1.0
+            - ((start_y - vessel::THIN_ATMO_Y) / (vessel::KARMAN_Y - vessel::THIN_ATMO_Y))
+                .clamp(0.0, 1.0);
+        let weight = stats.mass * gravity_scale;
+        let buoyancy = stats.lift_capacity * rho;
+        let initial_vert = if stats.vertical_thrust > 0.0 && weight > buoyancy {
+            ((weight - buoyancy) / stats.vertical_thrust).clamp(0.0, 1.0)
+        } else {
+            0.0
         };
         Self {
             vel: [0.0; 3],
@@ -145,7 +156,7 @@ impl FlightState {
             propeller_spin_deg: 0.0,
             ramp_rate_pct_per_sec: 100,
             thrust_output: 0.0,
-            vertical_output: 0.0,
+            vertical_output: initial_vert,
         }
     }
 
@@ -289,6 +300,19 @@ where
             || (gravity_scale > 0.05 && (effective_buoyancy < weight || input.hover_lock)));
     let v_target = if need_rocket_lift { 1.0 } else { 0.0 };
     state.vertical_output = advance_spool(state.vertical_output, v_target, ramp_step);
+    // Keep Hover Lock at hover-equilibrium thrust so slow thruster ramp rates never drop a VTOL
+    // ship into the ground on launch or while hovering; extra climb thrust still ramps smoothly.
+    if input.hover_lock
+        && gravity_scale > 0.05
+        && stats.vertical_thrust > 0.0
+        && effective_buoyancy < weight
+        && state.energy_fe > 0
+    {
+        let hover_floor = ((weight - effective_buoyancy) / stats.vertical_thrust).clamp(0.0, 1.0);
+        if state.vertical_output < hover_floor {
+            state.vertical_output = hover_floor;
+        }
+    }
 
     let mut rocket_lift = 0.0;
     if need_rocket_lift && state.vertical_output > 0.0 {

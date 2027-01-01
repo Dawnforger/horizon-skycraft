@@ -1317,4 +1317,40 @@ mod tests {
         assert_eq!(vessel::next_wrench_facing("north", FacingKind::SixWay, true), "down");
         assert_eq!(vessel::next_wrench_facing("down", FacingKind::SixWay, true), "up");
     }
+
+    #[test]
+    fn vtol_hover_lock_does_not_sink_on_launch_with_slow_ramp_rate() {
+        let blocks = rocket_ship_blocks();
+        let stats = vessel::compute_stats(&blocks);
+        assert!(stats.is_space_capable());
+
+        let mut pose = VesselPose::at_block([0, 64, 0], 0.0);
+        let mut flight = FlightState::from_stats(64.0, &stats);
+        flight.energy_fe = 500_000;
+        flight.set_ramp_rate(10); // slow 10%/s ramp rate must NOT drop a hovering VTOL ship!
+
+        let hover_idle = PilotInput { throttle: 0, yaw: 0, climb: 0, hover_lock: true };
+        for _ in 0..40 {
+            physics::step_flight(&mut pose, &mut flight, &stats, hover_idle, |_, _| false);
+        }
+        assert!(
+            (pose.pos[1] - 64.0).abs() < 0.05,
+            "VTOL ship with hover lock and 10%/s ramp rate should hold altitude, got y={}",
+            pose.pos[1]
+        );
+    }
+
+    #[test]
+    fn ice_and_snow_layers_are_uncapturable_terrain() {
+        for id in [
+            "minecraft:ice",
+            "minecraft:packed_ice",
+            "minecraft:blue_ice",
+            "minecraft:frosted_ice",
+            "minecraft:snow",
+            "minecraft:powder_snow",
+        ] {
+            assert!(vessel::is_uncapturable(id), "{id} should be uncapturable");
+        }
+    }
 }

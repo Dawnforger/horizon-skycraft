@@ -459,7 +459,10 @@ impl Hooks for SkycraftMod {
 
     fn level_tick_post(&self, host: HostSide, event: &mut LevelTickPostEvent) {
         if let HostSide::Server(server) = host {
-            self.state.server_tick.fetch_add(1, Ordering::Relaxed);
+            let tick = self.state.server_tick.fetch_add(1, Ordering::Relaxed) + 1;
+            if tick.is_multiple_of(20) {
+                blocks::reconcile_ship_anchors(&self.state, server);
+            }
             self.state.flush_dirty();
             self.state.save_docked_state();
             signal::tick_active_pulses(&self.state, server, event.level);

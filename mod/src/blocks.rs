@@ -439,17 +439,14 @@ impl BlockEntityPart for ShipAnchorPart {
             return;
         };
 
-        let Some(level) = host.level("minecraft:overworld") else {
-            return;
-        };
-
         // Snapshot vessel data for collision & physics step without holding the mutex across host calls.
-        let (mut pose, mut flight, stats, input, blocks, min_l, max_l, hover_lock) = {
+        let (dim, mut pose, mut flight, stats, input, blocks, min_l, max_l, hover_lock) = {
             let map = lock(&self.0.vessels);
             let Some(v) = map.get(&ship_id) else {
                 return;
             };
             (
+                v.record.dimension.clone(),
                 v.record.pose,
                 v.record.flight,
                 v.record.stats.clone(),
@@ -461,18 +458,22 @@ impl BlockEntityPart for ShipAnchorPart {
             )
         };
 
+        let Some(level) = host
+            .level(&dim)
+            .or_else(|| host.level("minecraft:overworld"))
+        else {
+            return;
+        };
+
         let step_input = PilotInput {
             hover_lock,
             ..input
         };
 
-        // Axis-separated world collision against solid blocks (ignore air/fluid/anchor).
-        let _report = physics::step_flight(&mut pose, &mut flight, &stats, step_input, |cand, _yaw| {
-            let check = [
-                cand[0].round() as i32,
-                cand[1].round() as i32,
-                cand[2].round() as i32,
-            ];
+        // Precompute currently occupied solid cells so a ship that somehow started clipped into
+        // terrain can always lift free without getting wedged, while still blocking new collisions.
+        let cur_pose = pose;
+        let is_solid_world_cell = |host: &dyn ServerHost, check: [i32; 3]| -> bool {
             if check == anchor_pos {
                 return false;
             }
@@ -487,14 +488,81 @@ impl BlockEntityPart for ShipAnchorPart {
             } else {
                 false
             }
+        };
+
+        let sample_hull_cells = |origin: [f64; 3], yaw_deg: f32| -> [[i32; 3]; 9] {
+            let rad = f64::from(yaw_deg).to_radians();
+            let (s, c) = rad.sin_cos();
+            let corner = |lx: i32, ly: i32, lz: i32| -> [i32; 3] {
+                let rx = f64::from(lx) * c + f64::from(lz) * s;
+                let rz = -f64::from(lx) * s + f64::from(lz) * c;
+                [
+                    (origin[0] + rx + 0.5).floor() as i32,
+                    (origin[1] + f64::from(ly)).floor() as i32,
+                    (origin[2] + rz + 0.5).floor() as i32,
+                ]
+            };
+            [
+                [
+                    (origin[0] + 0.5).floor() as i32,
+                    origin[1].floor() as i32,
+                    (origin[2] + 0.5).floor() as i32,
+                ],
+                corner(min_l[0], min_l[1], min_l[2]),
+                corner(max_l[0], min_l[1], min_l[2]),
+                corner(min_l[0], min_l[1], max_l[2]),
+                corner(max_l[0], min_l[1], max_l[2]),
+                corner(min_l[0], max_l[1], min_l[2]),
+                corner(max_l[0], max_l[1], min_l[2]),
+                corner(min_l[0], max_l[1], max_l[2]),
+                corner(max_l[0], max_l[1], max_l[2]),
+            ]
+        };
+        let already_overlapping = sample_hull_cells(cur_pose.pos, cur_pose.yaw_deg);
+
+        // Axis-separated world collision against solid blocks (ignore air/fluid/anchor).
+        let _report = physics::step_flight(&mut pose, &mut flight, &stats, step_input, |cand, yaw| {
+            for cell in sample_hull_cells(cand, yaw) {
+                if already_overlapping.contains(&cell) {
+                    continue;
+                }
+                if is_solid_world_cell(host, cell) {
+                    return true;
+                }
+            }
+            false
         });
 
         // Clamp anchor Y inside world build height while pose.pos[1] flies freely into space.
-        let new_anchor = [
+        let desired_anchor = [
             pose.pos[0].floor() as i32,
             (pose.pos[1].floor() as i32).clamp(-60, 315),
             pose.pos[2].floor() as i32,
         ];
+
+        // Move invisible anchor block ONLY when the target cell is actually free air.
+        // Never advance `v.record.anchor_cell` if the world block stayed at `anchor_pos`,
+        // otherwise client rendering and server ticking immediately desync and the ship vanishes!
+        let mut actual_anchor = anchor_pos;
+        if desired_anchor != anchor_pos
+            && let Some(anchor_key) = host.block_key(ID_ANCHOR)
+            && let Some(anchor_state) = host.block_state_default(anchor_key)
+            && let Some(air_key) = host.block_key("minecraft:air")
+            && let Some(air_state) = host.block_state_default(air_key)
+        {
+            let target_free = level.block_state(host, desired_anchor).is_some_and(|st| {
+                host.block_state_string(st).is_some_and(|s| {
+                    s == "minecraft:air" || s == "minecraft:cave_air" || s == "minecraft:void_air"
+                })
+            });
+            if target_free {
+                let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
+                if level.set_block(host, desired_anchor, anchor_state, flags) == Ok(true) {
+                    let _ = level.set_block(host, anchor_pos, air_state, flags);
+                    actual_anchor = desired_anchor;
+                }
+            }
+        }
 
         // Persist updated motion state in memory (flushed periodically to append-log).
         {
@@ -503,38 +571,21 @@ impl BlockEntityPart for ShipAnchorPart {
                 let moved = (v.record.pose.pos[0] - pose.pos[0]).abs() > 1e-4
                     || (v.record.pose.pos[1] - pose.pos[1]).abs() > 1e-4
                     || (v.record.pose.pos[2] - pose.pos[2]).abs() > 1e-4
-                    || (v.record.pose.yaw_deg - pose.yaw_deg).abs() > 1e-3;
+                    || (v.record.pose.yaw_deg - pose.yaw_deg).abs() > 1e-3
+                    || v.record.anchor_cell != actual_anchor;
                 v.record.pose = pose;
                 v.record.flight = flight;
-                v.record.anchor_cell = new_anchor;
+                v.record.anchor_cell = actual_anchor;
                 if moved {
                     v.dirty = true;
                 }
             }
         }
 
-        // Move invisible anchor block when crossing integer block cell so chunk tracking stays exact.
-        if new_anchor != anchor_pos
-            && let Some(anchor_key) = host.block_key(ID_ANCHOR)
-            && let Some(anchor_state) = host.block_state_default(anchor_key)
-            && let Some(air_key) = host.block_key("minecraft:air")
-            && let Some(air_state) = host.block_state_default(air_key)
-        {
-            let target_free = level.block_state(host, new_anchor).is_some_and(|st| {
-                host.block_state_string(st)
-                    .is_some_and(|s| s == "minecraft:air" || s == "minecraft:cave_air")
-            });
-            if target_free {
-                let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
-                let _ = level.set_block(host, new_anchor, anchor_state, flags);
-                let _ = level.set_block(host, anchor_pos, air_state, flags);
-            }
-        }
-
         // Broadcast compact visual/OBB/HUD sync snapshot to all connected players.
         let sync_bytes = render::encode_sync(
             &ship_id,
-            new_anchor,
+            actual_anchor,
             &pose,
             &flight,
             hover_lock,
@@ -741,10 +792,149 @@ pub fn launch_vessel(
         .ok_or_else(|| "missing skycraft:ship_anchor state".to_owned())?;
     let _ = level.set_block(host, helm_pos, anchor_state, flags);
 
+    let sync_bytes = render::encode_sync(
+        &ship_id,
+        record.anchor_cell,
+        &record.pose,
+        &record.flight,
+        record.hover_lock,
+        &record.stats,
+        &record.blocks,
+        record.stats.min_local,
+        record.stats.max_local,
+    );
     state.insert_and_save(host, record)?;
+    // Broadcast immediately on launch so the client renders the vessel on frame 0 without flicker.
+    broadcast_ship_sync(host, sync_bytes);
 
     let snap = snapshot_for_helm(state, host, level, helm_pos, Some(&ship_id));
     Ok(snap)
+}
+
+/// Self-heals any active vessel whose `anchor_cell` desynced from its `skycraft:ship_anchor`
+/// block (for example after an older build let `anchor_cell` advance into solid terrain/ice or
+/// a chunk edit overwrote the anchor), and re-broadcasts its render sync to clients.
+pub fn reconcile_ship_anchors(state: &SkycraftState, host: &mut dyn ServerHost) {
+    state.ensure_loaded(host);
+    let snapshot: Vec<(String, String, [i32; 3], [f64; 3])> = {
+        let map = lock(&state.vessels);
+        if map.is_empty() {
+            return;
+        }
+        map.values()
+            .map(|v| {
+                (
+                    v.record.id.clone(),
+                    v.record.dimension.clone(),
+                    v.record.anchor_cell,
+                    v.record.pose.pos,
+                )
+            })
+            .collect()
+    };
+
+    for (ship_id, dim, anchor_cell, pos) in snapshot {
+        let Some(level) = host
+            .level(&dim)
+            .or_else(|| host.level("minecraft:overworld"))
+        else {
+            continue;
+        };
+        let is_anchor_at = |host: &dyn ServerHost, p: [i32; 3]| -> bool {
+            level.block_state(host, p).is_some_and(|st| {
+                host.block_state_string(st)
+                    .is_some_and(|s| s.starts_with(ID_ANCHOR))
+            })
+        };
+        let is_air_at = |host: &dyn ServerHost, p: [i32; 3]| -> bool {
+            level.block_state(host, p).is_some_and(|st| {
+                host.block_state_string(st).is_some_and(|s| {
+                    s == "minecraft:air" || s == "minecraft:cave_air" || s == "minecraft:void_air"
+                })
+            })
+        };
+
+        if is_anchor_at(host, anchor_cell) {
+            continue;
+        }
+        // Only reconcile if the chunk around the anchor is actually loaded.
+        if level.block_state(host, anchor_cell).is_none() {
+            continue;
+        }
+
+        // 1. Look for an existing stranded `skycraft:ship_anchor` within a small neighborhood.
+        let mut recovered: Option<[i32; 3]> = None;
+        'search: for dy in -2..=4 {
+            for dx in -2..=2 {
+                for dz in -2..=2 {
+                    let cand = [
+                        anchor_cell[0] + dx,
+                        (anchor_cell[1] + dy).clamp(-60, 315),
+                        anchor_cell[2] + dz,
+                    ];
+                    if is_anchor_at(host, cand) {
+                        recovered = Some(cand);
+                        break 'search;
+                    }
+                }
+            }
+        }
+
+        // 2. Otherwise place a fresh anchor at the nearest air cell at or above the vessel pose.
+        if recovered.is_none()
+            && let Some(anchor_key) = host.block_key(ID_ANCHOR)
+            && let Some(anchor_state) = host.block_state_default(anchor_key)
+        {
+            let base = [
+                pos[0].floor() as i32,
+                (pos[1].floor() as i32).clamp(-60, 315),
+                pos[2].floor() as i32,
+            ];
+            for dy in 0..=8 {
+                let cand = [base[0], (base[1] + dy).clamp(-60, 315), base[2]];
+                if is_air_at(host, cand) {
+                    let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
+                    if level.set_block(host, cand, anchor_state, flags) == Ok(true) {
+                        recovered = Some(cand);
+                        break;
+                    }
+                }
+            }
+        }
+
+        let Some(fixed_anchor) = recovered else {
+            continue;
+        };
+
+        let sync_bytes = {
+            let mut map = lock(&state.vessels);
+            let Some(v) = map.get_mut(&ship_id) else {
+                continue;
+            };
+            v.record.anchor_cell = fixed_anchor;
+            // If the vessel sank below its recovered anchor cell, lift it cleanly back up.
+            if v.record.pose.pos[1] < f64::from(fixed_anchor[1]) {
+                v.record.pose.pos[1] = f64::from(fixed_anchor[1]);
+                v.record.pose.prev_pos[1] = v.record.pose.pos[1];
+                v.record.flight.vel[1] = v.record.flight.vel[1].max(0.0);
+                v.record.flight.target_altitude = v.record.pose.pos[1];
+            }
+            v.dirty = true;
+            render::encode_sync(
+                &v.record.id,
+                fixed_anchor,
+                &v.record.pose,
+                &v.record.flight,
+                v.record.hover_lock,
+                &v.record.stats,
+                &v.record.blocks,
+                v.record.stats.min_local,
+                v.record.stats.max_local,
+            )
+        };
+        state.flush_one(&ship_id);
+        broadcast_ship_sync(host, sync_bytes);
+    }
 }
 
 /// Safely snaps an active vessel to the nearest 90° grid (or nearby mooring post), restores
