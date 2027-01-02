@@ -1,0 +1,15 @@
+id = "horizon_cartographer"
+name = "Horizon Cartographer"
+version = "0.1.0-alpha.1"
+description = "JourneyMap-class Horizon-native mapping suite: round/square HUD minimap, interactive fullscreen world map (Day/Night/Topo/Cave/Biome), persistent CRC32 region tile cache, waypoints with groups, deathpoints & 3D beacon beams, live entity/player radar, PNG export, and Horizon Skycraft airship & mooring integration."
+authors = ["Dawnforger"]
+license = "MIT"
+api = "0.2"
+side = "client"
+capabilities = ["registries"]
+namespaces = ["cartographer"]
+
+[native]
+game = "26.4.1"
+horizon = "b7fad5b4222906033b3a3621924169e9256b1eee"
+mixins = "4b21053b491513f3991272cca1898e39889de06c"

@@ -22,9 +22,9 @@ mod world_store;
 
 use game::{HelmAction, HelmSnapshot, MOD_ID, lock};
 use mod_api::{
-    CameraDistanceEvent, ClientHost, ClientTickPostEvent, Command, ENERGY, EntityMountEvent, Flow,
-    GeneralEntityCategory, GeneralSavePolicy, Hand, Hooks, HostSide, IPayloadContext,
-    IPayloadHandler, InputKeyEvent, InteractionAttempt, InteractionKey,
+    CameraDistanceEvent, CameraPoseEvent, ClientHost, ClientTickPostEvent, Command, ENERGY,
+    EntityMountEvent, Flow, GeneralEntityCategory, GeneralSavePolicy, Hand, Hooks, HostSide,
+    IPayloadContext, IPayloadHandler, InputKeyEvent, InteractionAttempt, InteractionKey,
     InteractionKeyMappingTriggeredEvent, InteractionResult, LevelTickPostEvent,
     LocalPlayerMovedEvent, MovementInputV2Event, PayloadBytes, PayloadHandleError,
     PlayerTickPostEvent, PlayerTickPreEvent, RegisterCommandsEvent, Registrar, RegistrationContext,
@@ -574,6 +574,10 @@ impl Hooks for SkycraftMod {
         if let Some(dist) = pilot::desired_camera_distance() {
             event.distance = dist;
         }
+    }
+
+    fn camera_pose(&self, host: &dyn ClientHost, event: &mut CameraPoseEvent<'_>) {
+        pilot::apply_smooth_camera_turn(host, event);
     }
 
     fn player_tick_post(&self, _host: HostSide, _event: &mut PlayerTickPostEvent) {

@@ -178,9 +178,10 @@ pub fn client_local_player_moved(host: &mut dyn ClientHost) {
             reported_pos = target;
         }
 
-        // Smoothly rotate camera yaw by the ship's exact tick turn delta (preserving previous
-        // yaw so `lerp(yRotO, yRot, partial)` turns in lockstep with the ship at full FPS).
+        // Smoothly rotate camera yaw by the ship's exact tick turn delta; `Hooks::camera_pose`
+        // smoothly eases this tick's `dyaw` across `partial in 0..1` at full FPS with zero drag stutter.
         let dyaw = physics::shortest_angle_delta_deg(v.render_prev_yaw, v.render_yaw);
+        pilot::set_camera_turn_delta(dyaw);
         if let Some([cur_yaw, cur_pitch]) = host.local_rotation() {
             let new_yaw = cur_yaw + dyaw;
             if dyaw.abs() > 1e-4 {

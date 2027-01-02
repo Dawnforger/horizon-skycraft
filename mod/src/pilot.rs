@@ -3,8 +3,12 @@
 use crate::game::{self, HelmAction, lock};
 use crate::keybinds;
 use crate::render;
-use crate::sim::physics::PilotInput;
-use mod_api::{CameraType, ClientHost, InputKeyEvent, KeyAction, MovementInputV2Event};
+use crate::sim::obb;
+use crate::sim::physics::{PilotInput, shortest_angle_delta_deg};
+use crate::sim::vessel;
+use mod_api::{
+    CameraPoseEvent, CameraType, ClientHost, InputKeyEvent, KeyAction, MovementInputV2Event,
+};
 use std::sync::Mutex;
 
 #[derive(Clone, Debug, Default)]
@@ -23,9 +27,13 @@ struct PilotClient {
     saved_camera: Option<CameraType>,
     /// Pending camera mode change applied on the client tick.
     pending_camera: Option<CameraType>,
-    /// `(prev_yaw, cur_yaw)` applied to the pilot's body model after `tick_player_model` so
-    /// the player's torso stays steadily aligned instead of twisting toward ship velocity.
+    /// `(prev_yaw, cur_yaw)` applied to the pilot's body & head model after `tick_player_model`
+    /// so the seated captain stays steadily aligned instead of snapping or twisting sideways.
     pilot_body_yaw: Option<(f32, f32)>,
+    /// This tick's ship yaw delta (degrees) applied to `self.yaw`, smoothly backed out across
+    /// `partial in 0..1` inside `Hooks::camera_pose` so third-person turning glides at full FPS
+    /// instead of stepping at 20 Hz.
+    camera_turn_delta: f32,
 }
 
 static STATE: Mutex<PilotClient> = Mutex::new(PilotClient {
@@ -45,6 +53,7 @@ static STATE: Mutex<PilotClient> = Mutex::new(PilotClient {
     saved_camera: None,
     pending_camera: None,
     pilot_body_yaw: None,
+    camera_turn_delta: 0.0,
 });
 
 pub fn set_piloting(ship_id: Option<String>, hover_lock: bool) {
@@ -57,6 +66,7 @@ pub fn set_piloting(ship_id: Option<String>, hover_lock: bool) {
     if changed {
         s.pilot_local = None;
         s.pilot_body_yaw = None;
+        s.camera_turn_delta = 0.0;
         if !was_piloting && now_piloting {
             s.pending_camera = Some(CameraType::ThirdPersonBack);
         } else if was_piloting && !now_piloting {
@@ -107,6 +117,52 @@ pub fn set_pilot_local_offset(offset: [f64; 3]) {
 
 pub fn set_pilot_body_yaw(prev_yaw: f32, cur_yaw: f32) {
     lock(&STATE).pilot_body_yaw = Some((prev_yaw, cur_yaw));
+}
+
+pub fn set_camera_turn_delta(dyaw: f32) {
+    lock(&STATE).camera_turn_delta = dyaw;
+}
+
+/// Smoothly interpolates the pilot's camera yaw & third-person orbit position on every render
+/// frame (`partial in 0..=1`) so ship turning glides at native monitor refresh rate instead of
+/// stepping at 20 Hz (`CameraEntity` only interpolates `y_rot_o` for vanilla boats/carts).
+pub fn apply_smooth_camera_turn(host: &dyn ClientHost, event: &mut CameraPoseEvent<'_>) {
+    let (ship_id, dyaw) = {
+        let s = lock(&STATE);
+        (s.ship_id.clone(), s.camera_turn_delta)
+    };
+    let Some(ship_id) = ship_id else {
+        return;
+    };
+    if dyaw.abs() <= 1e-4 || !dyaw.is_finite() {
+        return;
+    }
+    let alpha = f64::from(event.partial).clamp(0.0, 1.0);
+    let back_deg = -dyaw * (1.0 - alpha as f32);
+    event.yaw += back_deg;
+
+    // In third-person camera modes, orbit the camera position horizontally around the seated
+    // captain's smooth world pivot by the exact same `back_deg` angle.
+    if host.camera_type() != CameraType::FirstPerson
+        && let Some(v) = render::find(&ship_id)
+    {
+        let ship_pos = [
+            v.render_prev_pos[0] + (v.render_pos[0] - v.render_prev_pos[0]) * alpha,
+            v.render_prev_pos[1] + (v.render_pos[1] - v.render_prev_pos[1]) * alpha,
+            v.render_prev_pos[2] + (v.render_pos[2] - v.render_prev_pos[2]) * alpha,
+        ];
+        let ship_yaw = v.render_prev_yaw
+            + shortest_angle_delta_deg(v.render_prev_yaw, v.render_yaw) * alpha as f32;
+        let (seat_local, _) = vessel::find_pilot_seat_local(&v.blocks);
+        let pivot = obb::local_to_world(seat_local, ship_pos, ship_yaw);
+
+        let rx = event.position[0] - pivot[0];
+        let rz = event.position[2] - pivot[2];
+        let rad = f64::from(back_deg).to_radians();
+        let (s, c) = rad.sin_cos();
+        event.position[0] = pivot[0] + rx * c - rz * s;
+        event.position[2] = pivot[2] + rx * s + rz * c;
+    }
 }
 
 pub fn set_link_keys(links: Vec<(u8, String)>) {
@@ -166,6 +222,8 @@ pub fn flush(host: &mut dyn ClientHost) {
     if let Some((prev_yaw, cur_yaw)) = lock(&STATE).pilot_body_yaw.take() {
         let _ = host.set_local_body_yaw(cur_yaw);
         let _ = host.set_local_body_yaw_previous(prev_yaw);
+        let _ = host.set_local_head_yaw(cur_yaw);
+        let _ = host.set_local_head_yaw_previous(prev_yaw);
     }
     keybinds::ensure_loaded(host);
     let binds = keybinds::snapshot();

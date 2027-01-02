@@ -440,9 +440,8 @@ where
         collided_world = true;
     }
 
-    // Subtle visual pitch proportional to climb velocity (clamped to +-6 deg for clean decks).
-    let target_pitch = (state.vel[1] * 14.0).clamp(-6.0, 6.0) as f32;
-    pose.pitch_deg = pose.pitch_deg * 0.8 + target_pitch * 0.2;
+    // Keep vessels strictly level during vertical climb/descent (zero side/pitch lean).
+    pose.pitch_deg = 0.0;
 
     // Propeller / gyro animation speed scales smoothly with live spool output.
     let vis_spool = state.thrust_output.max(state.vertical_output) as f32;

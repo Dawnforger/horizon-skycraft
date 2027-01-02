@@ -1,0 +1,8 @@
+target/
+mod/target/
+mod/.horizon/
+mod/Cargo.lock
+tests/logic/target/
+dist/*.hmod
+__pycache__/
+*.pyc

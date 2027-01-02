@@ -1526,4 +1526,25 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn vertical_climb_and_descent_stay_perfectly_level() {
+        let blocks = rocket_ship_blocks();
+        let stats = vessel::compute_stats(&blocks);
+        let mut pose = VesselPose::at_block([0, 100, 0], 0.0);
+        let mut flight = FlightState::from_stats(100.0, &stats);
+        flight.energy_fe = 50_000;
+        for climb in [1i8, -1i8] {
+            let inp = PilotInput {
+                throttle: 0,
+                yaw: 0,
+                climb,
+                hover_lock: true,
+            };
+            for _ in 0..15 {
+                physics::step_flight(&mut pose, &mut flight, &stats, inp, |_, _| false);
+                assert_eq!(pose.pitch_deg, 0.0, "ship must not lean during vertical flight");
+            }
+        }
+    }
 }
