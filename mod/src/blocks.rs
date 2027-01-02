@@ -6,7 +6,8 @@ use crate::sim::persistence::VesselRecord;
 use crate::sim::physics::{self, FlightState, PilotInput, VesselPose};
 use crate::sim::vessel::{
     self, CAPACITOR_FE, ID_ANCHOR, ID_CAPACITOR, ID_HELM, ID_ION_THRUSTER, ID_PILOT_SEAT,
-    ID_PLASMA_THRUSTER, ID_PROPELLER, SampledBlock, THRUSTER_FE, VesselStats, assemble_hull,
+    ID_PLASMA_THRUSTER, ID_PORTAL_GEN, ID_PROPELLER, PORTAL_GEN_FE, SampledBlock, THRUSTER_FE,
+    VesselStats, assemble_hull,
 };
 use crate::world_store::SkycraftState;
 use mod_api::{
@@ -61,6 +62,7 @@ fn friendly_block_name(block_id: &str) -> &'static str {
     match block_id {
         ID_HELM => "Ship Helm",
         ID_PILOT_SEAT => "Pilot Seat",
+        ID_PORTAL_GEN => "Portal Generator",
         ID_BOILER => "Steam Boiler",
         ID_PROPELLER => "Ship Propeller",
         ID_THRUSTER => "Aether Thruster",
@@ -237,6 +239,113 @@ impl BlockPart for PilotSeatPart {
             .unwrap_or_else(|| "north".to_owned());
         let _ = crate::seats::seat_player_on_docked_chair(&self.0, host, player_id, pos, &facing);
         Some(InteractionResult::Success)
+    }
+}
+
+/// BlockPart + BlockEntityPart attached to `skycraft:portal_generator`:
+/// - Horizontal 4-way placement facing the placing player (`Shipwright Wrench` rotates 4-way)
+/// - Right-click opens the Dimensional Portal Generator control screen (hand-chargeable with Redstone/Amethyst/Glowstone)
+/// - Rising-edge redstone signal triggers a stationary ship-sized dimensional rift right in front of the block!
+pub struct PortalGeneratorPart(pub Arc<SkycraftState>);
+
+#[mod_api::horizon_part]
+impl BlockPart for PortalGeneratorPart {
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut StateForPlacementEvent,
+    ) -> Option<Option<BlockState>> {
+        horizontal_placement_state(level, event)
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        self.0.ensure_loaded(host);
+        crate::portal::send_portal_snapshot(
+            &self.0,
+            host,
+            event.click.player,
+            "",
+            event.click.pos,
+            "",
+        );
+        Some(InteractionResult::Success)
+    }
+
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let player_id = event.click.player;
+        let pos = event.click.pos;
+        let item_id = event
+            .click
+            .stack
+            .map(|s| s.item().id(host))
+            .unwrap_or_default();
+        if let Some(gain) = hand_charge_gain(&item_id) {
+            self.0.ensure_loaded(host);
+            let added = self.0.add_docked_energy(pos, gain, PORTAL_GEN_FE);
+            let cur = self.0.get_docked_energy(pos);
+            self.0.save_docked_state();
+            if let Some(p) = host.player(player_id) {
+                let _ = p.tell(
+                    host,
+                    Text::literal(format!(
+                        "Portal Generator charged: +{added} FE ({cur} / {PORTAL_GEN_FE} FE)"
+                    )),
+                );
+            }
+            return Some(InteractionResult::Success);
+        }
+        self.0.ensure_loaded(host);
+        crate::portal::send_portal_snapshot(&self.0, host, player_id, "", pos, "");
+        Some(InteractionResult::Success)
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for PortalGeneratorPart {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut BlockEntityTickEvent<'_>,
+    ) {
+        let pos = event.pos;
+        let Some(level) = host.levels().list_levels().into_iter().find(|lvl| {
+            lvl.block_state(host, pos)
+                .and_then(|st| host.block_state_string(st))
+                .is_some_and(|s| s.starts_with(ID_PORTAL_GEN))
+        }) else {
+            return;
+        };
+        let powered = level
+            .best_neighbor_signal(host, pos)
+            .is_some_and(|sig| sig > 0);
+        let was_powered = {
+            let mut prev = lock(&self.0.portal_redstone_prev);
+            let old = prev.get(&pos).copied().unwrap_or(false);
+            prev.insert(pos, powered);
+            old
+        };
+        if powered && !was_powered {
+            self.0.ensure_loaded(host);
+            let _ = crate::portal::trigger_docked_portal_generator(
+                &self.0,
+                host,
+                level,
+                pos,
+                None,
+            );
+        }
     }
 }
 
@@ -629,6 +738,11 @@ impl BlockEntityPart for ShipAnchorPart {
         // Keep all seated captains and crew phase-locked to the ship on this exact server tick.
         crate::seats::sync_vessel_seats(&self.0, host, &ship_id, &pose);
 
+        // Check whether the vessel has flown through an open dimensional rift portal!
+        if crate::portal::check_vessel_portal_transit(&self.0, host, &ship_id) {
+            return;
+        }
+
         // Broadcast compact visual/OBB/HUD sync snapshot to all connected players.
         let sync_bytes = render::encode_sync(
             &ship_id,
@@ -773,6 +887,7 @@ pub fn launch_vessel(
     // Transfer stored energy, steam fuel, and Helm Signal Links from docked blocks into FlightState.
     let mut total_fe = 0u64;
     let mut total_fuel = 0u64;
+    let mut captured_portal_cfg = None;
     let mut captured_positions = std::collections::BTreeMap::new();
     for b in &assembly.blocks {
         let wp = [
@@ -785,6 +900,9 @@ pub fn launch_vessel(
             total_fe = total_fe.saturating_add(state.take_docked_energy(wp));
         } else if b.block_id == ID_BOILER {
             total_fuel = total_fuel.saturating_add(state.take_docked_fuel(wp));
+        }
+        if b.block_id == ID_PORTAL_GEN && captured_portal_cfg.is_none() {
+            captured_portal_cfg = lock(&state.docked_portal_cfg).remove(&wp);
         }
     }
     let mut links = state.take_docked_links(helm_pos);
@@ -809,12 +927,16 @@ pub fn launch_vessel(
         format!("{owner_name}'s Airship")
     };
 
+    let launch_dim = level
+        .dimension()
+        .id(host)
+        .unwrap_or_else(|| "minecraft:overworld".to_owned());
     let mut record = VesselRecord::new(
         ship_id.clone(),
         vessel_label,
         format!("{player_id:032x}"),
         owner_name,
-        "minecraft:overworld".to_owned(),
+        launch_dim,
         helm_pos,
         pose,
         flight,
@@ -822,6 +944,9 @@ pub fn launch_vessel(
         assembly.blocks.clone(),
     );
     record.signal_links = links;
+    if let Some(pcfg) = captured_portal_cfg {
+        lock(&state.vessel_portal_cfg).insert(ship_id.clone(), pcfg);
+    }
 
     // Clear captured blocks safely before placing invisible anchor.
     let air_key = host
@@ -1086,6 +1211,7 @@ pub fn snap_dock_vessel(
     }
 
     let mut capacitor_positions = Vec::new();
+    let mut portal_gen_positions = Vec::new();
     let mut thruster_positions: Vec<([i32; 3], u64)> = Vec::new();
     let mut boiler_positions = Vec::new();
 
@@ -1122,6 +1248,8 @@ pub fn snap_dock_vessel(
 
         if p.block_id == ID_CAPACITOR {
             capacitor_positions.push(p.world_pos);
+        } else if p.block_id == ID_PORTAL_GEN {
+            portal_gen_positions.push(p.world_pos);
         } else if let Some(spec) = vessel::thruster_spec(&p.block_id) {
             thruster_positions.push((p.world_pos, spec.capacity_fe));
         } else if p.block_id == ID_BOILER {
@@ -1129,11 +1257,20 @@ pub fn snap_dock_vessel(
         }
     }
 
-    // Write remaining FE back into docked capacitors first, then tiered thrusters.
+    // Write remaining FE back into docked capacitors, portal generators, then tiered thrusters.
     for pos in capacitor_positions {
         let share = remaining_fe.min(CAPACITOR_FE);
         state.set_docked_energy(pos, share);
         remaining_fe -= share;
+    }
+    let saved_portal_cfg = lock(&state.vessel_portal_cfg).remove(ship_id);
+    for pos in portal_gen_positions {
+        let share = remaining_fe.min(PORTAL_GEN_FE);
+        state.set_docked_energy(pos, share);
+        remaining_fe -= share;
+        if let Some(cfg) = saved_portal_cfg.clone() {
+            lock(&state.docked_portal_cfg).insert(pos, cfg);
+        }
     }
     for (pos, cap) in thruster_positions {
         let share = remaining_fe.min(cap);
@@ -1217,6 +1354,11 @@ pub fn interact_onboard_block(
     if block_id == ID_HELM {
         let snap = snapshot_for_helm(state, host, level, [0; 3], Some(ship_id));
         send_helm_snapshot(host, player_id, &snap);
+        return;
+    }
+
+    if block_id == ID_PORTAL_GEN {
+        crate::portal::send_portal_snapshot(state, host, player_id, ship_id, local_pos, "");
         return;
     }
 

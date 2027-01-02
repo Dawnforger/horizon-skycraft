@@ -7,6 +7,7 @@ pub const MAX_HULL_BLOCKS: usize = 2048;
 
 pub const ID_HELM: &str = "skycraft:ship_helm";
 pub const ID_PILOT_SEAT: &str = "skycraft:pilot_seat";
+pub const ID_PORTAL_GEN: &str = "skycraft:portal_generator";
 pub const ENTITY_SEAT: &str = "skycraft:seat";
 pub const ID_ANCHOR: &str = "skycraft:ship_anchor";
 pub const ID_BALLOON: &str = "skycraft:balloon_envelope";
@@ -80,10 +81,12 @@ pub fn thruster_spec(block_id: &str) -> Option<ThrusterSpec> {
     }
 }
 
-/// Returns the FE storage capacity of any ship energy block (thrusters or capacitors).
+/// Returns the FE storage capacity of any ship energy block (thrusters, capacitors, or portal generators).
 pub fn block_energy_capacity(block_id: &str) -> Option<u64> {
     if block_id == ID_CAPACITOR {
         Some(CAPACITOR_FE)
+    } else if block_id == ID_PORTAL_GEN {
+        Some(PORTAL_GEN_FE)
     } else {
         thruster_spec(block_id).map(|s| s.capacity_fe)
     }
@@ -101,7 +104,7 @@ pub enum FacingKind {
 /// Returns the orientation family of any directional Skycraft block, or `None` if non-directional.
 pub fn directional_block_kind(block_id: &str) -> Option<FacingKind> {
     match block_id {
-        ID_HELM | ID_PILOT_SEAT | ID_BOILER => Some(FacingKind::Horizontal),
+        ID_HELM | ID_PILOT_SEAT | ID_PORTAL_GEN | ID_BOILER => Some(FacingKind::Horizontal),
         ID_PROPELLER | ID_THRUSTER | ID_ION_THRUSTER | ID_PLASMA_THRUSTER => {
             Some(FacingKind::SixWay)
         }
@@ -271,8 +274,155 @@ pub const THRUSTER_FORWARD_THRUST: f64 = SPEC_AETHER_THRUSTER.forward_thrust;
 pub const GYRO_YAW_TORQUE: f64 = 24.0;
 /// Energy capacity (FE) per `skycraft:aether_capacitor`.
 pub const CAPACITOR_FE: u64 = 250_000;
+/// Energy capacity (FE) per `skycraft:portal_generator`.
+pub const PORTAL_GEN_FE: u64 = 250_000;
+/// FE consumed to tear open one ship-sized dimensional rift portal.
+pub const PORTAL_OPEN_COST_FE: u64 = 50_000;
 /// Energy capacity (FE) per Tier 1 `skycraft:aether_thruster`.
 pub const THRUSTER_FE: u64 = SPEC_AETHER_THRUSTER.capacity_fe;
+
+/// Computes the recommended dimensional rift passage radius (in blocks) for a hull spanning
+/// `min_local..=max_local`, leaving generous clearance so the entire ship flies smoothly through.
+pub fn compute_portal_radius(min_local: [i32; 3], max_local: [i32; 3]) -> f32 {
+    let sx = (max_local[0] - min_local[0] + 1).max(1) as f32;
+    let sy = (max_local[1] - min_local[1] + 1).max(1) as f32;
+    let sz = (max_local[2] - min_local[2] + 1).max(1) as f32;
+    let span = sx.max(sy).max(sz);
+    (0.5 * span + 3.0).clamp(5.5, 24.0)
+}
+
+/// Computes `(portal_center, face_back_yaw_deg, radius)` placed directly ahead of a flying
+/// ship's bow so the captain can fly straight through it.
+pub fn compute_bow_portal_spawn(
+    pos: [f64; 3],
+    pose_yaw_deg: f32,
+    bow_yaw_deg: f32,
+    min_local: [i32; 3],
+    max_local: [i32; 3],
+    radius_override: u8,
+) -> ([f64; 3], f32, f32) {
+    let radius = if radius_override >= 3 {
+        f32::from(radius_override).clamp(3.0, 24.0)
+    } else {
+        compute_portal_radius(min_local, max_local)
+    };
+    let sx = (max_local[0] - min_local[0] + 1).max(1) as f64;
+    let sz = (max_local[2] - min_local[2] + 1).max(1) as f64;
+    let mid_y = 0.5 * f64::from(min_local[1] + max_local[1] + 1);
+    let heading_deg = (pose_yaw_deg + bow_yaw_deg).rem_euclid(360.0);
+    let rad = f64::from(heading_deg).to_radians();
+    let fwd_x = -rad.sin();
+    let fwd_z = rad.cos();
+    let stand_off = 0.5 * sx.max(sz) + f64::from(radius) + 6.0;
+    let center = [
+        pos[0] + 0.5 + fwd_x * stand_off,
+        pos[1] + mid_y,
+        pos[2] + 0.5 + fwd_z * stand_off,
+    ];
+    let face_back_yaw = (heading_deg + 180.0).rem_euclid(360.0);
+    (center, face_back_yaw, radius)
+}
+
+/// Applies vanilla Overworld <-> Nether 8:1 coordinate scaling (and safe End island offset)
+/// when calculating the default arrival coordinates in `dst_dim`.
+pub fn scaled_target_xz(src_dim: &str, dst_dim: &str, pos: [f64; 3]) -> [i32; 2] {
+    let (x, z) = (pos[0], pos[2]);
+    if src_dim == "minecraft:overworld" && dst_dim == "minecraft:the_nether" {
+        [(x / 8.0).round() as i32, (z / 8.0).round() as i32]
+    } else if src_dim == "minecraft:the_nether" && dst_dim == "minecraft:overworld" {
+        [(x * 8.0).round() as i32, (z * 8.0).round() as i32]
+    } else if dst_dim == "minecraft:the_end" {
+        // Keep clear of the central obsidian pillar ring while framing the End island nicely.
+        let r2 = x * x + z * z;
+        if r2 < 64.0 * 64.0 {
+            [88, 0]
+        } else {
+            [x.round() as i32, z.round() as i32]
+        }
+    } else {
+        [x.round() as i32, z.round() as i32]
+    }
+}
+
+/// Deterministic expanding-spiral 3D airspace scanner: searches outward from `hint_xz` and
+/// `prefer_y` inside `[y_min, y_max]` for a 100% clear bounding box covering
+/// `[min_local - margin ..= max_local + margin]` so an arriving ship never clips terrain.
+#[allow(clippy::too_many_arguments)]
+pub fn find_safe_airspace<F>(
+    hint_xz: [i32; 2],
+    min_local: [i32; 3],
+    max_local: [i32; 3],
+    y_min: i32,
+    y_max: i32,
+    prefer_y: i32,
+    margin: i32,
+    mut is_clear: F,
+) -> Option<[i32; 3]>
+where
+    F: FnMut([i32; 3]) -> bool,
+{
+    let low_y = y_min - min_local[1] + margin;
+    let high_y = y_max - max_local[1] - margin;
+    if low_y > high_y {
+        return None;
+    }
+    let start_y = prefer_y.clamp(low_y, high_y);
+
+    // Build vertical search order radiating outward from `start_y` in 4-block steps.
+    let mut y_candidates = Vec::new();
+    y_candidates.push(start_y);
+    let mut step = 4;
+    while start_y + step <= high_y || start_y - step >= low_y {
+        if start_y + step <= high_y {
+            y_candidates.push(start_y + step);
+        }
+        if start_y - step >= low_y {
+            y_candidates.push(start_y - step);
+        }
+        step += 4;
+    }
+
+    // Horizontal expanding spiral rings (0, 8, 16, 24, 36, 48, 64 blocks).
+    const RADII: [i32; 7] = [0, 8, 16, 24, 36, 48, 64];
+    const DIRS: [[i32; 2]; 8] = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+        [1, 1],
+        [1, -1],
+        [-1, 1],
+        [-1, -1],
+    ];
+
+    let x0 = min_local[0] - margin;
+    let x1 = max_local[0] + margin;
+    let ly0 = min_local[1] - margin;
+    let ly1 = max_local[1] + margin;
+    let z0 = min_local[2] - margin;
+    let z1 = max_local[2] + margin;
+
+    for &r in &RADII {
+        let offsets: &[[i32; 2]] = if r == 0 { &[[0, 0]] } else { &DIRS };
+        for &[dx, dz] in offsets {
+            let cx = hint_xz[0] + dx * r;
+            let cz = hint_xz[1] + dz * r;
+            'next_y: for &cy in &y_candidates {
+                for dy in ly0..=ly1 {
+                    for dx_b in x0..=x1 {
+                        for dz_b in z0..=z1 {
+                            if !is_clear([cx + dx_b, cy + dy, cz + dz_b]) {
+                                continue 'next_y;
+                            }
+                        }
+                    }
+                }
+                return Some([cx, cy, cz]);
+            }
+        }
+    }
+    None
+}
 
 /// Redstone emission mode for a slotted Signal Link.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -389,6 +539,7 @@ pub enum BlockRole {
     Boiler,
     Ballast,
     Seat,
+    PortalGen,
     Storage,
     Hull,
 }
@@ -406,6 +557,7 @@ impl BlockRole {
             ID_BOILER => Self::Boiler,
             ID_BALLAST => Self::Ballast,
             ID_PILOT_SEAT => Self::Seat,
+            ID_PORTAL_GEN => Self::PortalGen,
             id if id.contains("seat") || id.ends_with("_stairs") && id.contains("chair") => {
                 Self::Seat
             }
@@ -439,6 +591,7 @@ impl BlockRole {
             Self::Boiler => 6.0,
             Self::Ballast => 4.0,
             Self::Seat => 1.0,
+            Self::PortalGen => 4.0,
             Self::Storage => 2.5,
             Self::Hull => {
                 if block_id.contains("planks")
@@ -948,6 +1101,9 @@ pub fn compute_stats(blocks: &[VesselBlock]) -> VesselStats {
             }
             BlockRole::Boiler => stats.boiler_count += 1,
             BlockRole::Ballast => stats.ballast_count += 1,
+            BlockRole::PortalGen => {
+                energy_cap = energy_cap.saturating_add(PORTAL_GEN_FE);
+            }
             BlockRole::Storage => stats.storage_count += 1,
             BlockRole::Seat | BlockRole::Hull => {}
         }

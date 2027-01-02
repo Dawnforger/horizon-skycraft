@@ -130,6 +130,26 @@
     },
     {
       "type": "minecraft:single",
+      "resource": "skycraft:block/portal_gen_chassis"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/portal_gen_coil"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/portal_gen_core"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/portal_gen_field"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/portal_gen_front"
+    },
+    {
+      "type": "minecraft:single",
       "resource": "skycraft:block/rcs_gyro"
     },
     {

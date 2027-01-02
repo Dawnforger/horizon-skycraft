@@ -19,6 +19,7 @@ if str(TOOLS_DIR) not in sys.path:
 
 from models.helm import build_ship_helm_model, generate_helm_textures
 from models.portal import generate_portal_textures
+from models.portal_gen import build_portal_generator_model, generate_portal_gen_textures
 from models.seat import build_pilot_seat_model, generate_pilot_seat_textures
 from models.thrusters import THRUSTER_BUILDERS, generate_thruster_textures
 
@@ -589,12 +590,13 @@ def main() -> None:
     for rel, pix in textures_16.items():
         write_png(ASSETS / "textures" / f"{rel}.png", 16, pix)
 
-    # 1b. High-craft 32x32/64x64/128x128 Model Studio textures (thrusters, helm, seat, portal rift)
+    # 1b. High-craft 32x32/64x64/128x128 Model Studio textures (thrusters, helm, seat, portal gen & rift)
     studio_textures = {
         **generate_thruster_textures(),
         **generate_helm_textures(),
         **generate_pilot_seat_textures(),
         **generate_portal_textures(),
+        **generate_portal_gen_textures(),
     }
     for rel, (size, pix) in studio_textures.items():
         write_png(ASSETS / "textures" / f"{rel}.png", size, pix)
@@ -604,6 +606,7 @@ def main() -> None:
     # 2. Block models, blockstates, and MC 26.4.1 items/*.json pointers
     emit_block_custom_horizontal("ship_helm", build_ship_helm_model())
     emit_block_custom_horizontal("pilot_seat", build_pilot_seat_model())
+    emit_block_custom_horizontal("portal_generator", build_portal_generator_model())
     emit_block_cube_all("balloon_envelope", "balloon_envelope")
     emit_block_6way("ship_propeller", "ship_propeller_front", "ship_propeller_side")
     for tname, builder in THRUSTER_BUILDERS.items():
@@ -663,6 +666,7 @@ def main() -> None:
         {
             "block.skycraft.ship_helm": "Ship Helm",
             "block.skycraft.pilot_seat": "Pilot Seat",
+            "block.skycraft.portal_generator": "Portal Generator",
             "block.skycraft.ship_anchor": "Ship Anchor",
             "block.skycraft.balloon_envelope": "Balloon Envelope",
             "block.skycraft.ship_propeller": "Ship Propeller",
@@ -685,6 +689,7 @@ def main() -> None:
     for b in [
         "ship_helm",
         "pilot_seat",
+        "portal_generator",
         "balloon_envelope",
         "ship_propeller",
         "aether_thruster",
@@ -714,6 +719,19 @@ def main() -> None:
             "R": "minecraft:red_wool",
         },
         "skycraft:pilot_seat",
+    )
+    emit_shaped(
+        "portal_generator",
+        ["OEO", "ADA", "ICI"],
+        {
+            "O": "minecraft:obsidian",
+            "E": "minecraft:ender_pearl",
+            "A": "minecraft:amethyst_shard",
+            "D": "minecraft:diamond",
+            "I": "minecraft:iron_ingot",
+            "C": "skycraft:aether_capacitor",
+        },
+        "skycraft:portal_generator",
     )
     emit_shaped(
         "balloon_envelope",
@@ -833,6 +851,7 @@ def main() -> None:
                 "skycraft:ion_thruster",
                 "skycraft:plasma_thruster",
                 "skycraft:aether_capacitor",
+                "skycraft:portal_generator",
                 "skycraft:rcs_gyro",
                 "skycraft:steam_boiler",
                 "skycraft:ballast_tank",
@@ -846,6 +865,7 @@ def main() -> None:
             "values": [
                 "skycraft:ship_helm",
                 "skycraft:pilot_seat",
+                "skycraft:portal_generator",
                 "skycraft:ship_propeller",
                 "skycraft:mooring_post",
             ],
@@ -876,6 +896,16 @@ def main() -> None:
             "template": "minecraft:oak_planks",
             "item": True,
             "properties": {"hardness": 2.0, "explosion_resistance": 5.0, "sounds": "minecraft:white_wool", "requires_tool": False, "light": 3, "occludes": False},
+            "state_properties": {"facing": cardinal},
+            "default_state": {"facing": "north"},
+        },
+    )
+    write_json(
+        hblock / "portal_generator.json",
+        {
+            "template": "minecraft:iron_block",
+            "item": True,
+            "properties": {"hardness": 4.5, "explosion_resistance": 12.0, "sounds": "minecraft:iron_block", "requires_tool": True, "light": 12, "occludes": False},
             "state_properties": {"facing": cardinal},
             "default_state": {"facing": "north"},
         },
@@ -1003,12 +1033,14 @@ def main() -> None:
             "items": [
                 "skycraft:ship_helm",
                 "skycraft:pilot_seat",
+                "skycraft:portal_generator",
                 "skycraft:balloon_envelope",
                 "skycraft:ship_propeller",
                 "skycraft:aether_thruster",
                 "skycraft:ion_thruster",
                 "skycraft:plasma_thruster",
                 "skycraft:aether_capacitor",
+                "skycraft:portal_generator",
                 "skycraft:rcs_gyro",
                 "skycraft:steam_boiler",
                 "skycraft:ballast_tank",
@@ -1019,7 +1051,7 @@ def main() -> None:
         },
     )
 
-    print(f"OK: generated {len(all_texture_keys)} textures, 14 blocks, 2 items, 14 recipes, 12 loot tables, Horizon declarations")
+    print(f"OK: generated {len(all_texture_keys)} textures, 15 blocks, 2 items, 15 recipes, 13 loot tables, Horizon declarations")
 
 
 if __name__ == "__main__":

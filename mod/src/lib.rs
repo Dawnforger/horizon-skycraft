@@ -13,6 +13,7 @@ mod helm_ui;
 mod keybinds;
 mod pilot;
 mod portal;
+mod portal_ui;
 mod render;
 mod seats;
 mod signal;
@@ -81,6 +82,7 @@ impl IPayloadHandler for HelmSyncClient {
             }
             pilot::apply_camera_transition(host);
             let just_took_helm = !was_piloting && snap.piloting;
+            portal_ui::clear();
             helm_ui::set_snapshot(snap);
             if just_took_helm {
                 if host.mod_screen() == Some(MOD_ID) {
@@ -126,6 +128,47 @@ impl IPayloadHandler for RiftSyncClient {
         _context: &mut dyn IPayloadContext,
     ) -> Result<(), PayloadHandleError> {
         portal::apply_client_sync(&bytes.0);
+        Ok(())
+    }
+}
+
+struct PortalUiSyncClient;
+impl IPayloadHandler for PortalUiSyncClient {
+    fn handle(
+        &self,
+        bytes: PayloadBytes,
+        context: &mut dyn IPayloadContext,
+    ) -> Result<(), PayloadHandleError> {
+        let host = context
+            .client_host()
+            .map_err(|e| PayloadHandleError::Failed(format!("{e:?}")))?;
+        if let Some(snap) = game::PortalSnapshot::from_payload(&bytes.0) {
+            helm_ui::clear();
+            portal_ui::set_snapshot(snap);
+            if host.mod_screen() != Some(MOD_ID) {
+                let _ = host.mod_screen_open(MOD_ID);
+            }
+        }
+        Ok(())
+    }
+}
+
+struct PortalUiActionServer(Arc<SkycraftState>);
+impl IPayloadHandler for PortalUiActionServer {
+    fn handle(
+        &self,
+        bytes: PayloadBytes,
+        context: &mut dyn IPayloadContext,
+    ) -> Result<(), PayloadHandleError> {
+        let player_ref = context
+            .player()
+            .map_err(|e| PayloadHandleError::Failed(format!("{e:?}")))?;
+        let host = context
+            .server_host()
+            .map_err(|e| PayloadHandleError::Failed(format!("{e:?}")))?;
+        if let Some(act) = game::PortalAction::from_payload(&bytes.0) {
+            portal::handle_portal_action(&self.0, host, player_ref.uuid(), act);
+        }
         Ok(())
     }
 }
@@ -340,9 +383,17 @@ impl Hooks for SkycraftMod {
         reg.play_to_client(game::helm_sync_channel(), Some(Arc::new(HelmSyncClient)));
         reg.play_to_client(game::ship_sync_channel(), Some(Arc::new(ShipSyncClient)));
         reg.play_to_client(game::rift_sync_channel(), Some(Arc::new(RiftSyncClient)));
+        reg.play_to_client(
+            game::portal_ui_sync_channel(),
+            Some(Arc::new(PortalUiSyncClient)),
+        );
         reg.play_to_server(
             game::helm_action_channel(),
             Arc::new(HelmActionServer(s.clone())),
+        );
+        reg.play_to_server(
+            game::portal_ui_action_channel(),
+            Arc::new(PortalUiActionServer(s.clone())),
         );
         reg.play_to_server(
             game::pilot_input_channel(),
@@ -428,6 +479,24 @@ impl Hooks for SkycraftMod {
             }
         });
 
+        let portal_be = r
+            .block_entity_type("skycraft:portal_generator")
+            .blocks(&[sim::vessel::ID_PORTAL_GEN])
+            .build();
+        let _ = r.block_entity_part(&portal_be, blocks::PortalGeneratorPart(s.clone()));
+        let s_pgen = s.clone();
+        r.block_entity_capability(&ENERGY, &portal_be, move |_, at| {
+            if blocks::is_energy_side(at.side) {
+                Some(Box::new(blocks::ThrusterEnergyHandler {
+                    state: s_pgen.clone(),
+                    pos: at.pos,
+                    capacity: sim::vessel::PORTAL_GEN_FE as u32,
+                }))
+            } else {
+                None
+            }
+        });
+
         // Invisible smooth-interpolated seat entity for Pilot Seats & flying ships.
         // - Must use the owned namespaced ID `"skycraft:seat"` explicitly.
         // - Must use `GeneralSavePolicy::Save` because Horizon's `Entity.startRiding`
@@ -466,6 +535,9 @@ impl Hooks for SkycraftMod {
 
         let seat_key = r.block_key(sim::vessel::ID_PILOT_SEAT);
         r.block_part(seat_key, blocks::PilotSeatPart(s.clone()));
+
+        let portal_key = r.block_key(sim::vessel::ID_PORTAL_GEN);
+        r.block_part(portal_key, blocks::PortalGeneratorPart(s.clone()));
 
         let propeller_key = r.block_key(sim::vessel::ID_PROPELLER);
         r.block_part(propeller_key, blocks::ShipPropellerPart);
@@ -551,6 +623,7 @@ impl Hooks for SkycraftMod {
             self.state.save_docked_state();
             seats::cleanup_empty_seats(&self.state, server, event.level, tick.is_multiple_of(100));
             portal::tick_rift_portals(&self.state, server);
+            portal::tick_pending_arrivals(&self.state, server, event.level);
             signal::tick_active_pulses(&self.state, server, event.level);
             solid::server_level_tick(&self.state, server, event.level);
         }
@@ -640,6 +713,7 @@ impl Hooks for SkycraftMod {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         render::advance_client_tick_if_needed();
         helm_ui::flush_outbox(host);
+        portal_ui::flush_outbox(host);
         pilot::flush(host);
     }
 
@@ -695,6 +769,7 @@ impl Hooks for SkycraftMod {
             block_id.as_str(),
             sim::vessel::ID_HELM
                 | sim::vessel::ID_PILOT_SEAT
+                | sim::vessel::ID_PORTAL_GEN
                 | sim::vessel::ID_BOILER
                 | sim::vessel::ID_CAPACITOR
                 | sim::vessel::ID_THRUSTER
@@ -726,8 +801,12 @@ impl Hooks for SkycraftMod {
     }
 
     fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
-        if event.screen.id == "mod" && host.mod_screen() == Some(MOD_ID) && helm_ui::is_open() {
-            helm_ui::render(event.draw, event.screen);
+        if event.screen.id == "mod" && host.mod_screen() == Some(MOD_ID) {
+            if portal_ui::is_open() {
+                portal_ui::render(event.draw, event.screen);
+            } else if helm_ui::is_open() {
+                helm_ui::render(event.draw, event.screen);
+            }
         }
     }
 
@@ -736,12 +815,13 @@ impl Hooks for SkycraftMod {
         host: &dyn ClientHost,
         event: &mut ScreenMouseButtonPressedPreEvent<'_>,
     ) -> Flow {
-        if event.screen.id == "mod"
-            && host.mod_screen() == Some(MOD_ID)
-            && event.button == 0
-            && helm_ui::handle_click(host, event.screen)
-        {
-            return Flow::Cancel;
+        if event.screen.id == "mod" && host.mod_screen() == Some(MOD_ID) && event.button == 0 {
+            if portal_ui::is_open() && portal_ui::handle_click(host, event.screen) {
+                return Flow::Cancel;
+            }
+            if helm_ui::is_open() && helm_ui::handle_click(host, event.screen) {
+                return Flow::Cancel;
+            }
         }
         Flow::Continue
     }
@@ -751,11 +831,13 @@ impl Hooks for SkycraftMod {
         host: &dyn ClientHost,
         event: &mut ScreenKeyPressedPreEvent<'_>,
     ) -> Flow {
-        if event.screen.id == "mod"
-            && host.mod_screen() == Some(MOD_ID)
-            && helm_ui::handle_key(host, event.key)
-        {
-            return Flow::Cancel;
+        if event.screen.id == "mod" && host.mod_screen() == Some(MOD_ID) {
+            if portal_ui::is_open() && portal_ui::handle_key(host, event.key) {
+                return Flow::Cancel;
+            }
+            if helm_ui::is_open() && helm_ui::handle_key(host, event.key) {
+                return Flow::Cancel;
+            }
         }
         Flow::Continue
     }

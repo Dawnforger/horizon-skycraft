@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "skycraft:block/portal_generator",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "skycraft:block/portal_generator",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "skycraft:block/portal_generator",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "skycraft:block/portal_generator",
+      "y": 270
+    }
+  }
+}

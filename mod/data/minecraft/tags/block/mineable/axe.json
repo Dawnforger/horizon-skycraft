@@ -3,6 +3,7 @@
   "values": [
     "skycraft:ship_helm",
     "skycraft:pilot_seat",
+    "skycraft:portal_generator",
     "skycraft:ship_propeller",
     "skycraft:mooring_post"
   ]

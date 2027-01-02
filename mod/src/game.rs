@@ -38,6 +38,212 @@ pub fn rift_sync_channel() -> PayloadId {
     PayloadId(format!("{NS}:rift_sync"))
 }
 
+pub fn portal_ui_sync_channel() -> PayloadId {
+    PayloadId(format!("{NS}:portal_ui_sync"))
+}
+
+pub fn portal_ui_action_channel() -> PayloadId {
+    PayloadId(format!("{NS}:portal_ui_action"))
+}
+
+/// Snapshot sent from server to client when opening/updating the Portal Generator screen.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PortalSnapshot {
+    pub ship_id: String,
+    pub block_pos: [i32; 3],
+    pub current_dim: String,
+    pub target_dim: String,
+    pub available_dims: Vec<String>,
+    pub custom_xz: Option<[i32; 2]>,
+    pub radius_override: u8,
+    pub auto_radius: u8,
+    pub energy_fe: u64,
+    pub energy_cap_fe: u64,
+    pub active_rift: bool,
+    pub status_line: String,
+}
+
+impl PortalSnapshot {
+    pub fn to_payload(&self) -> PayloadBytes {
+        let dims = self.available_dims.join(",");
+        let xz = match self.custom_xz {
+            Some([x, z]) => format!("{x},{z}"),
+            None => "auto".to_owned(),
+        };
+        let s = format!(
+            "{}|{},{},{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            self.ship_id,
+            self.block_pos[0],
+            self.block_pos[1],
+            self.block_pos[2],
+            self.current_dim,
+            self.target_dim,
+            dims,
+            xz,
+            self.radius_override,
+            self.auto_radius,
+            self.energy_fe,
+            self.energy_cap_fe,
+            u8::from(self.active_rift),
+            self.status_line.replace('|', "/"),
+        );
+        PayloadBytes(s.into_bytes())
+    }
+
+    pub fn from_payload(bytes: &[u8]) -> Option<Self> {
+        let text = std::str::from_utf8(bytes).ok()?;
+        let mut p = text.split('|');
+        let ship_id = p.next()?.to_owned();
+        let mut bp = p.next()?.split(',');
+        let block_pos = [
+            bp.next()?.parse().ok()?,
+            bp.next()?.parse().ok()?,
+            bp.next()?.parse().ok()?,
+        ];
+        let current_dim = p.next()?.to_owned();
+        let target_dim = p.next()?.to_owned();
+        let available_dims: Vec<String> = p
+            .next()?
+            .split(',')
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let xz_raw = p.next()?;
+        let custom_xz = if xz_raw == "auto" {
+            None
+        } else {
+            let mut sp = xz_raw.split(',');
+            Some([sp.next()?.parse().ok()?, sp.next()?.parse().ok()?])
+        };
+        let radius_override = p.next()?.parse().ok()?;
+        let auto_radius = p.next()?.parse().ok()?;
+        let energy_fe = p.next()?.parse().ok()?;
+        let energy_cap_fe = p.next()?.parse().ok()?;
+        let active_rift = p.next()? == "1";
+        let status_line = p.next().unwrap_or("").to_owned();
+        Some(Self {
+            ship_id,
+            block_pos,
+            current_dim,
+            target_dim,
+            available_dims,
+            custom_xz,
+            radius_override,
+            auto_radius,
+            energy_fe,
+            energy_cap_fe,
+            active_rift,
+            status_line,
+        })
+    }
+}
+
+/// Client -> server actions emitted from the Portal Generator UI.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PortalAction {
+    SetTargetDim {
+        ship_id: String,
+        block_pos: [i32; 3],
+        target_dim: String,
+    },
+    SetCustomXz {
+        ship_id: String,
+        block_pos: [i32; 3],
+        custom_xz: Option<[i32; 2]>,
+    },
+    SetRadius {
+        ship_id: String,
+        block_pos: [i32; 3],
+        radius: u8,
+    },
+    ToggleRift {
+        ship_id: String,
+        block_pos: [i32; 3],
+    },
+}
+
+impl PortalAction {
+    pub fn to_payload(&self) -> PayloadBytes {
+        let s = match self {
+            Self::SetTargetDim {
+                ship_id,
+                block_pos,
+                target_dim,
+            } => format!(
+                "DIM|{ship_id}|{},{},{}|{target_dim}",
+                block_pos[0], block_pos[1], block_pos[2]
+            ),
+            Self::SetCustomXz {
+                ship_id,
+                block_pos,
+                custom_xz,
+            } => {
+                let xz = match custom_xz {
+                    Some([x, z]) => format!("{x},{z}"),
+                    None => "auto".to_owned(),
+                };
+                format!(
+                    "XZ|{ship_id}|{},{},{}|{xz}",
+                    block_pos[0], block_pos[1], block_pos[2]
+                )
+            }
+            Self::SetRadius {
+                ship_id,
+                block_pos,
+                radius,
+            } => format!(
+                "RAD|{ship_id}|{},{},{}|{radius}",
+                block_pos[0], block_pos[1], block_pos[2]
+            ),
+            Self::ToggleRift { ship_id, block_pos } => {
+                format!("TOG|{ship_id}|{},{},{}", block_pos[0], block_pos[1], block_pos[2])
+            }
+        };
+        PayloadBytes(s.into_bytes())
+    }
+
+    pub fn from_payload(bytes: &[u8]) -> Option<Self> {
+        let text = std::str::from_utf8(bytes).ok()?;
+        let mut p = text.split('|');
+        let tag = p.next()?;
+        let ship_id = p.next()?.to_owned();
+        let mut bp = p.next()?.split(',');
+        let block_pos = [
+            bp.next()?.parse().ok()?,
+            bp.next()?.parse().ok()?,
+            bp.next()?.parse().ok()?,
+        ];
+        match tag {
+            "DIM" => Some(Self::SetTargetDim {
+                ship_id,
+                block_pos,
+                target_dim: p.next()?.to_owned(),
+            }),
+            "XZ" => {
+                let raw = p.next()?;
+                let custom_xz = if raw == "auto" {
+                    None
+                } else {
+                    let mut sp = raw.split(',');
+                    Some([sp.next()?.parse().ok()?, sp.next()?.parse().ok()?])
+                };
+                Some(Self::SetCustomXz {
+                    ship_id,
+                    block_pos,
+                    custom_xz,
+                })
+            }
+            "RAD" => Some(Self::SetRadius {
+                ship_id,
+                block_pos,
+                radius: p.next()?.parse().ok()?,
+            }),
+            "TOG" => Some(Self::ToggleRift { ship_id, block_pos }),
+            _ => None,
+        }
+    }
+}
+
 /// Snapshot sent from server to client when opening/refreshing the Helm Dashboard.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HelmSnapshot {

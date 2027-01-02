@@ -1547,4 +1547,58 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn portal_generator_sizing_bow_placement_scaling_and_safe_airspace_scan() {
+        // 1. Auto-sizing fits hull span + generous clearance.
+        let r_small = vessel::compute_portal_radius([-2, -1, -3], [2, 2, 3]);
+        assert!((r_small - 6.5).abs() < 1e-4, "expected r=6.5 for 7-block hull, got {r_small}");
+        let r_big = vessel::compute_portal_radius([-12, -4, -18], [12, 8, 18]);
+        assert!((r_big - 21.5).abs() < 1e-4, "expected r=21.5 for 37-block hull, got {r_big}");
+
+        // 2. Bow placement projects ahead along effective heading (`pose_yaw + bow_yaw`).
+        //    North-facing bow (`bow_yaw = 180`, `pose_yaw = 0`) places portal along -Z facing +Z (yaw 0).
+        let (center, face_yaw, rad) =
+            vessel::compute_bow_portal_spawn([10.0, 90.0, 20.0], 0.0, 180.0, [-3, -1, -4], [3, 2, 4], 0);
+        assert!((center[0] - 10.5).abs() < 1e-4);
+        assert!(center[2] < 5.0, "expected portal well ahead along -Z, got {:?}", center);
+        assert!((face_yaw - 0.0).abs() < 1e-3);
+        assert!(rad >= 7.0);
+
+        // 3. Vanilla Overworld <-> Nether 8:1 scaling and End island offset.
+        assert_eq!(
+            vessel::scaled_target_xz("minecraft:overworld", "minecraft:the_nether", [800.0, 100.0, -160.0]),
+            [100, -20]
+        );
+        assert_eq!(
+            vessel::scaled_target_xz("minecraft:the_nether", "minecraft:overworld", [100.0, 70.0, -20.0]),
+            [800, -160]
+        );
+        assert_eq!(
+            vessel::scaled_target_xz("minecraft:overworld", "minecraft:the_end", [4.0, 100.0, -8.0]),
+            [88, 0]
+        );
+
+        // 4. Safe airspace scanner avoids a solid wall at hint_xz and finds the nearby open pocket!
+        let found = vessel::find_safe_airspace(
+            [0, 0],
+            [-2, -1, -2],
+            [2, 2, 2],
+            44,
+            112,
+            76,
+            2,
+            |cell| !(cell[0] <= 4 && cell[2] <= 4 && cell[1] < 90),
+        );
+        let safe = found.expect("must find clear airspace above or beside wall");
+        // Verify every cell inside padded hull around `safe` is clear!
+        for dy in -3..=4 {
+            for dx in -4..=4 {
+                for dz in -4..=4 {
+                    let c = [safe[0] + dx, safe[1] + dy, safe[2] + dz];
+                    assert!(!(c[0] <= 4 && c[2] <= 4 && c[1] < 90), "unsafe cell {c:?}");
+                }
+            }
+        }
+    }
 }

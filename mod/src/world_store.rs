@@ -40,6 +40,38 @@ pub struct ActiveVessel {
 
 type GroundedEntry = (bool, [f64; 3], u64);
 
+/// Configuration stored per `skycraft:portal_generator` block (docked or captured onboard a ship).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PortalGenConfig {
+    pub target_dimension: String,
+    pub custom_xz: Option<[i32; 2]>,
+    /// `0` = auto-fit ship size; `3..=24` = explicit passage radius in blocks.
+    pub radius_override: u8,
+}
+
+impl Default for PortalGenConfig {
+    fn default() -> Self {
+        Self {
+            target_dimension: "minecraft:the_nether".to_owned(),
+            custom_xz: None,
+            radius_override: 0,
+        }
+    }
+}
+
+/// In-flight cross-dimension arrival waiting for destination chunks to finish loading so we
+/// can place the ship in a verified safe airspace and re-seat all crew smoothly.
+#[derive(Clone, Debug)]
+pub struct PendingDimensionArrival {
+    pub ship_id: String,
+    pub target_dimension: String,
+    pub hint_xz: [i32; 2],
+    pub preserve_yaw: f32,
+    pub pilot_uuid: Option<u128>,
+    pub seated_crew: Vec<(u128, [f64; 3], f32, bool)>,
+    pub ticks_waited: u32,
+}
+
 /// Live invisible `skycraft:seat` entity binding for either a docked chair or a flying ship.
 #[derive(Clone, Debug)]
 pub enum SeatBinding {
@@ -75,6 +107,11 @@ pub struct SkycraftState {
     pub grounded_players: Mutex<BTreeMap<u128, GroundedEntry>>,
     pub seat_bindings: Mutex<BTreeMap<u32, SeatBinding>>,
     pub rift_portals: Mutex<BTreeMap<u32, crate::portal::ActiveRiftPortal>>,
+    pub docked_portal_cfg: Mutex<BTreeMap<[i32; 3], PortalGenConfig>>,
+    pub vessel_portal_cfg: Mutex<BTreeMap<String, PortalGenConfig>>,
+    pub portal_redstone_prev: Mutex<BTreeMap<[i32; 3], bool>>,
+    pub vessel_portal_cooldown: Mutex<BTreeMap<String, u64>>,
+    pub pending_arrivals: Mutex<Vec<PendingDimensionArrival>>,
     pub server_tick: AtomicU64,
 }
 

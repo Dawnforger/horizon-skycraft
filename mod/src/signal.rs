@@ -416,10 +416,35 @@ pub fn trigger_link(
     };
     entry.active = turn_on;
 
-    // 1. If captured inside a flying ship, flip any `powered`/`lit` state on the flying mesh!
+    // 1. If captured inside a flying ship, trigger onboard Portal Generators directly OR flip
+    //    any `powered`/`lit` visual state on the flying mesh!
     if !ship_id.is_empty()
         && let Some(local_pos) = entry.local_pos
     {
+        if entry.block_id == crate::sim::vessel::ID_PORTAL_GEN {
+            if turn_on {
+                match crate::portal::trigger_onboard_portal_generator(
+                    state,
+                    host,
+                    ship_id,
+                    Some(player_id),
+                ) {
+                    Ok(_) => {}
+                    Err(err) => {
+                        let _ = player.tell(host, Text::literal(format!("Portal Generator: {err}")));
+                    }
+                }
+            } else {
+                let closed = crate::portal::close_all_rifts(state);
+                let _ = player.tell(
+                    host,
+                    Text::literal(format!("Collapsed {closed} dimensional rift(s).")),
+                );
+            }
+            mutate_link_in_store(state, helm_pos, ship_id, slot, |e| e.active = entry.active);
+            state.flush_one(ship_id);
+            return;
+        }
         let mut map = lock(&state.vessels);
         if let Some(v) = map.get_mut(ship_id)
             && let Some(blk) = v.record.blocks.iter_mut().find(|b| b.local == local_pos)
