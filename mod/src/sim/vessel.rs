@@ -157,8 +157,9 @@ pub fn opposite_facing(facing: &str) -> &'static str {
     }
 }
 
-/// Cushion sitting Y height inside a `skycraft:pilot_seat` block (matches 7.9px plush cushion top).
-pub const PILOT_SEAT_LOCAL_Y: f64 = 0.52;
+/// Seat entity Y offset inside a `skycraft:pilot_seat` block (`0.42 + 0.10 entity height = 0.52`,
+/// placing the captain's seated hips right on top of the 7.9px plush tan leather cushion).
+pub const PILOT_SEAT_LOCAL_Y: f64 = 0.42;
 
 /// Picks the best ship-local `(pos, yaw_deg)` seat spot for the ship's pilot:
 /// 1. Nearest `skycraft:pilot_seat` block within 5 blocks of the Ship Helm (`[0, 0, 0]`).
@@ -603,6 +604,9 @@ pub struct VesselStats {
     pub horiz_fe_per_tick: u64,
     pub vert_fe_per_tick: u64,
     pub max_thruster_tier: u8,
+    /// Ship's forward bow heading yaw offset in degrees derived from the Ship Helm's `facing`
+    /// so `W` always thrusts straight forward out the bow regardless of hull build direction.
+    pub bow_yaw_deg: f32,
     pub center_of_mass: [f64; 3],
     pub min_local: [i32; 3],
     pub max_local: [i32; 3],
@@ -879,6 +883,7 @@ pub fn compute_stats(blocks: &[VesselBlock]) -> VesselStats {
         horiz_fe_per_tick: 0,
         vert_fe_per_tick: 0,
         max_thruster_tier: 0,
+        bow_yaw_deg: 0.0,
         center_of_mass: [0.0; 3],
         min_local: [i32::MAX; 3],
         max_local: [i32::MIN; 3],
@@ -897,7 +902,15 @@ pub fn compute_stats(blocks: &[VesselBlock]) -> VesselStats {
             .sqrt()
             .max(1.0);
         match role {
-            BlockRole::Helm => stats.helm_count += 1,
+            BlockRole::Helm => {
+                stats.helm_count += 1;
+                let helm_facing = b
+                    .properties
+                    .get("facing")
+                    .map(String::as_str)
+                    .unwrap_or("north");
+                stats.bow_yaw_deg = facing_to_yaw_deg(opposite_facing(helm_facing));
+            }
             BlockRole::Balloon => stats.balloon_count += 1,
             BlockRole::Propeller => {
                 stats.propeller_count += 1;

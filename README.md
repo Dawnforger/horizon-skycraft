@@ -4,7 +4,7 @@
 
 Built from scratch on the Occultism gold-standard architecture — no fragmented 10-mod Java stack, no chunk-bloating NBT, no `/command`-required gameplay, and 100% original pixel art.
 
-## What Ships in `0.1.0-alpha.9`
+## What Ships in `0.1.0-alpha.10`
 
 - **14 Blocks + 2 Tools** (all survival-craftable with vanilla ingredients):
   - `skycraft:ship_helm` — 3D holographic bridge console; right-click to open the custom brass-and-slate **Helm Dashboard** (`mod_screen_open`) with **Flight** and **Controls** tabs; right-click with the Shipwright Wrench for a dry-run hull scan.

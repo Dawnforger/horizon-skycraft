@@ -260,8 +260,10 @@ where
         }
     }
 
-    // Heading vector (Minecraft convention: yaw 0 faces +Z, yaw 90 faces -X).
-    let yaw_rad = f64::from(pose.yaw_deg).to_radians();
+    // Heading vector (Minecraft convention: yaw 0 faces +Z, yaw 90 faces -X, yaw 180 faces -Z).
+    // Include `stats.bow_yaw_deg` (from the Ship Helm's facing) so W always thrusts straight
+    // forward out the ship's bow regardless of which cardinal direction the hull was built.
+    let yaw_rad = f64::from(pose.yaw_deg + stats.bow_yaw_deg).to_radians();
     let fwd_x = -yaw_rad.sin();
     let fwd_z = yaw_rad.cos();
 

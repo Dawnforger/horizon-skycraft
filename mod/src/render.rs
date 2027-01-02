@@ -20,15 +20,16 @@ pub struct ClientVessel {
     /// ordering can never drop a single render frame.
     pub prev_anchor_cell: Option<[i32; 3]>,
     pub pose: VesselPose,
-    /// Client-tick-locked interpolation endpoints (advanced once per client tick in
-    /// `client_tick_interpolate` so `draw.partial()` never sawtooths when server sync packets
-    /// arrive mid-tick).
+    /// Client-tick-locked interpolation endpoints (using the exact same 3-step lerp recurrence as
+    /// Horizon's remote `skycraft:seat` general entity so the ship hull, seated captain, and camera
+    /// stay 100% locked together at any flight speed with zero lag or visual stutter).
     pub render_prev_pos: [f64; 3],
     pub render_pos: [f64; 3],
     pub render_prev_yaw: f32,
     pub render_yaw: f32,
     pub render_prev_pitch: f32,
     pub render_pitch: f32,
+    pub render_steps: i32,
     pub propeller_spin_deg: f32,
     pub blocks: Vec<VesselBlock>,
     pub min_local: [i32; 3],
@@ -41,6 +42,10 @@ pub struct ClientVessel {
     pub cabin_sealed: bool,
     pub vertical_twr: f64,
     pub thrust_output: f64,
+    /// Horizontal thruster plume intensity (`0.0..=1.0`), active only when throttling/moving.
+    pub horiz_plume: f64,
+    /// Vertical thruster plume intensity (`-1.0..=1.0`: `> 0` climbing, `< 0` descending, `0` still).
+    pub vert_plume: f64,
     pub ramp_rate_pct_per_sec: u8,
 }
 
@@ -60,13 +65,20 @@ pub fn upsert(mut vessel: ClientVessel) {
             vessel.prev_anchor_cell = old.prev_anchor_cell;
         }
         // Preserve client-tick-locked render interpolation endpoints so mid-tick packets
-        // never snap the ship forward or backward between frames.
+        // never snap the ship forward or backward between frames, and arm the same 3-step lerp
+        // window Horizon uses for remote general seat entities when the pose changed.
+        let pose_changed = (old.pose.pos[0] - vessel.pose.pos[0]).abs() > 1e-5
+            || (old.pose.pos[1] - vessel.pose.pos[1]).abs() > 1e-5
+            || (old.pose.pos[2] - vessel.pose.pos[2]).abs() > 1e-5
+            || (old.pose.yaw_deg - vessel.pose.yaw_deg).abs() > 1e-4
+            || (old.pose.pitch_deg - vessel.pose.pitch_deg).abs() > 1e-4;
         vessel.render_prev_pos = old.render_prev_pos;
         vessel.render_pos = old.render_pos;
         vessel.render_prev_yaw = old.render_prev_yaw;
         vessel.render_yaw = old.render_yaw;
         vessel.render_prev_pitch = old.render_prev_pitch;
         vessel.render_pitch = old.render_pitch;
+        vessel.render_steps = if pose_changed { 3 } else { old.render_steps };
     }
     map.insert(vessel.id.clone(), vessel);
 }
@@ -76,9 +88,16 @@ fn advance_client_tick_inner() {
         v.render_prev_pos = v.render_pos;
         v.render_prev_yaw = v.render_yaw;
         v.render_prev_pitch = v.render_pitch;
-        v.render_pos = v.pose.pos;
-        v.render_yaw = v.pose.yaw_deg;
-        v.render_pitch = v.pose.pitch_deg;
+        if v.render_steps > 0 {
+            let n = f64::from(v.render_steps);
+            for i in 0..3 {
+                v.render_pos[i] += (v.pose.pos[i] - v.render_pos[i]) / n;
+            }
+            let dyaw = shortest_angle_delta_deg(v.render_yaw, v.pose.yaw_deg);
+            v.render_yaw += dyaw / v.render_steps as f32;
+            v.render_pitch += (v.pose.pitch_deg - v.render_pitch) / v.render_steps as f32;
+            v.render_steps -= 1;
+        }
     }
 }
 
@@ -215,11 +234,10 @@ pub fn submit(host: &dyn ClientHost, pos: [i32; 3], draw: &mut dyn BlockEntityDr
             && let Some((sprite, base_len, width)) = thruster_plume_spec(&b.block_id)
         {
             let facing = b.properties.get("facing").map(String::as_str).unwrap_or("north");
-            let active = if facing == "down" {
-                let hover_floor = if v.hover_lock { 0.42 } else { 0.0 };
-                (v.thrust_output as f32).max(hover_floor)
-            } else {
-                v.thrust_output as f32
+            let active = match facing {
+                "down" => (v.vert_plume as f32).max(0.0),
+                "up" => (-v.vert_plume as f32).max(0.0),
+                _ => v.horiz_plume as f32,
             };
             if active > 0.03 {
                 let anim = draw.animation_time() as f32;
@@ -284,6 +302,24 @@ fn draw_thruster_plume(
     draw.pop();
 }
 
+/// Computes `(horiz_plume, vert_plume)` visual intensities from live flight state so thruster
+/// exhaust plumes only animate while the ship is actively thrusting or moving (off when parked).
+pub fn active_plume_levels(flight: &FlightState, climb_input: i8) -> (f64, f64) {
+    let horiz = if flight.thrust_output > 0.03 || flight.horizontal_speed() > 0.04 {
+        flight.thrust_output.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let vert = if climb_input > 0 || flight.vel[1] > 0.03 {
+        flight.vertical_output.max((flight.vel[1] / 0.25).clamp(0.0, 1.0))
+    } else if climb_input < 0 || flight.vel[1] < -0.04 {
+        -((-flight.vel[1]) / 0.25).clamp(0.25, 1.0)
+    } else {
+        0.0
+    };
+    (horiz, vert)
+}
+
 /// Encodes a compact ship visual/collision/HUD sync snapshot for clients.
 #[allow(clippy::too_many_arguments)]
 pub fn encode_sync(
@@ -296,11 +332,13 @@ pub fn encode_sync(
     blocks: &[VesselBlock],
     min_local: [i32; 3],
     max_local: [i32; 3],
+    climb_input: i8,
 ) -> Vec<u8> {
-    let mut s = String::with_capacity(160 + blocks.len() * 28);
+    let (horiz_plume, vert_plume) = active_plume_levels(flight, climb_input);
+    let mut s = String::with_capacity(176 + blocks.len() * 28);
     // Header line: id|anchor|pos|prev_pos|angles|min|max|telemetry
     s.push_str(&format!(
-        "{id}|{},{},{}|{:.4},{:.4},{:.4}|{:.4},{:.4},{:.4}|{:.3},{:.3},{:.3},{:.3},{:.2}|{},{},{}|{},{},{}|{:.3},{},{},{},{},{},{:.3},{:.3},{}\n",
+        "{id}|{},{},{}|{:.4},{:.4},{:.4}|{:.4},{:.4},{:.4}|{:.3},{:.3},{:.3},{:.3},{:.2}|{},{},{}|{},{},{}|{:.3},{},{},{},{},{},{:.3},{:.3},{},{:.3},{:.3}\n",
         anchor[0], anchor[1], anchor[2],
         pose.pos[0], pose.pos[1], pose.pos[2],
         pose.prev_pos[0], pose.prev_pos[1], pose.prev_pos[2],
@@ -316,6 +354,8 @@ pub fn encode_sync(
         stats.vertical_twr,
         flight.thrust_output.max(flight.vertical_output).clamp(0.0, 1.0),
         flight.ramp_rate_pct_per_sec.clamp(1, 100),
+        horiz_plume,
+        vert_plume,
     ));
     for b in blocks {
         let props = if b.properties.is_empty() {
@@ -358,6 +398,7 @@ pub fn decode_sync(bytes: &[u8]) -> Option<ClientVessel> {
     let (mut speed, mut energy_fe, mut energy_cap_fe, mut fuel_ticks) = (0.0, 0u64, 0u64, 0u64);
     let (mut hover_lock, mut cabin_sealed, mut vertical_twr) = (true, false, 0.0);
     let (mut thrust_output, mut ramp_rate_pct_per_sec) = (0.0, 100u8);
+    let (mut horiz_plume, mut vert_plume) = (0.0, 0.0);
     if let Some(tel) = h.next() {
         let mut t = tel.split(',');
         speed = t.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
@@ -373,6 +414,8 @@ pub fn decode_sync(bytes: &[u8]) -> Option<ClientVessel> {
             .and_then(|v| v.parse::<u8>().ok())
             .map(|v| v.clamp(1, 100))
             .unwrap_or(100);
+        horiz_plume = t.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        vert_plume = t.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
     }
 
     let mut blocks = Vec::new();
@@ -402,6 +445,7 @@ pub fn decode_sync(bytes: &[u8]) -> Option<ClientVessel> {
         render_yaw: pose.yaw_deg,
         render_prev_pitch: pose.pitch_deg,
         render_pitch: pose.pitch_deg,
+        render_steps: 0,
         pose,
         propeller_spin_deg,
         blocks,
@@ -415,6 +459,8 @@ pub fn decode_sync(bytes: &[u8]) -> Option<ClientVessel> {
         cabin_sealed,
         vertical_twr,
         thrust_output,
+        horiz_plume,
+        vert_plume,
         ramp_rate_pct_per_sec,
     })
 }

@@ -1481,4 +1481,49 @@ mod tests {
         assert!((auto_pos[2] - 1.5).abs() < 1e-6);
         assert_eq!(auto_yaw, 180.0);
     }
+
+    #[test]
+    fn throttle_forward_matches_helm_bow_for_all_four_cardinal_builds() {
+        // Ship Helm faces the captain; bow/forward is the opposite direction.
+        // (helm_facing, expected_dx_sign, expected_dz_sign) when pressing W (throttle = +1)
+        let cases = [
+            ("south", 0.0f64, -1.0f64), // Captain looks North (-Z) -> W flies North (-Z)
+            ("north", 0.0f64, 1.0f64),  // Captain looks South (+Z) -> W flies South (+Z)
+            ("west", 1.0f64, 0.0f64),   // Captain looks East (+X)  -> W flies East (+X)
+            ("east", -1.0f64, 0.0f64),  // Captain looks West (-X)  -> W flies West (-X)
+        ];
+        for (helm_facing, ex, ez) in cases {
+            let blocks = vec![
+                vblk([0, 0, 0], vessel::ID_HELM, Some(helm_facing)),
+                vblk([0, -1, 0], vessel::ID_THRUSTER, Some("south")),
+                vblk([0, -1, -1], vessel::ID_THRUSTER, Some("down")),
+            ];
+            let stats = vessel::compute_stats(&blocks);
+            let mut pose = VesselPose::at_block([0, 100, 0], 0.0);
+            let mut flight = FlightState::from_stats(100.0, &stats);
+            flight.energy_fe = 50_000;
+            let fwd = PilotInput {
+                throttle: 1,
+                yaw: 0,
+                climb: 0,
+                hover_lock: true,
+            };
+            for _ in 0..10 {
+                physics::step_flight(&mut pose, &mut flight, &stats, fwd, |_, _| false);
+            }
+            if ex != 0.0 {
+                assert!(
+                    pose.pos[0] * ex > 0.1 && pose.pos[2].abs() < 1e-4,
+                    "helm={helm_facing} expected X sign {ex}, got pos={:?}",
+                    pose.pos
+                );
+            } else {
+                assert!(
+                    pose.pos[2] * ez > 0.1 && pose.pos[0].abs() < 1e-4,
+                    "helm={helm_facing} expected Z sign {ez}, got pos={:?}",
+                    pose.pos
+                );
+            }
+        }
+    }
 }

@@ -640,6 +640,7 @@ impl BlockEntityPart for ShipAnchorPart {
             &blocks,
             min_l,
             max_l,
+            step_input.climb,
         );
         broadcast_ship_sync(host, sync_bytes);
     }
@@ -857,6 +858,7 @@ pub fn launch_vessel(
         &record.blocks,
         record.stats.min_local,
         record.stats.max_local,
+        0,
     );
     state.insert_and_save(host, record)?;
     // Seamlessly carry any crew sitting in docked Pilot Seats onto the newly launched ship.
@@ -987,6 +989,7 @@ pub fn reconcile_ship_anchors(state: &SkycraftState, host: &mut dyn ServerHost) 
                 &v.record.blocks,
                 v.record.stats.min_local,
                 v.record.stats.max_local,
+                0,
             )
         };
         state.flush_one(&ship_id);

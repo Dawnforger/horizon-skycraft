@@ -410,11 +410,13 @@ impl Hooks for SkycraftMod {
         });
 
         // Invisible smooth-interpolated seat entity for Pilot Seats & flying ships.
+        // Must pass the owned namespaced ID `"skycraft:seat"` explicitly (bare `"seat"` would
+        // qualify under mod_id `"horizon_skycraft:seat"` instead of `"skycraft:seat"`).
         let _ = r.declare_general_entity(
-            "seat",
+            sim::vessel::ENTITY_SEAT,
             GeneralEntityCategory::Misc,
             0.25,
-            0.0,
+            0.1,
             GeneralSavePolicy::NoSave,
             false,
             16,
@@ -896,6 +898,7 @@ mod payload_tests {
             &blocks,
             [0; 3],
             [0; 3],
+            0,
         );
         let decoded = render::decode_sync(&bytes).unwrap();
         assert_eq!(decoded.id, "ship-9");
