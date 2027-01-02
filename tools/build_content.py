@@ -10,7 +10,14 @@ from __future__ import annotations
 import json
 import pathlib
 import struct
+import sys
 import zlib
+
+TOOLS_DIR = pathlib.Path(__file__).resolve().parent
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+from models.thrusters import THRUSTER_BUILDERS, generate_thruster_textures
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MOD_DIR = ROOT / "mod"
@@ -501,6 +508,24 @@ def emit_block_6way(name: str, front: str, side: str) -> None:
     )
 
 
+def emit_block_custom_6way(name: str, model_obj: dict) -> None:
+    """Emits a custom multi-element 3D Minecraft block model with 6-way directional blockstates."""
+    write_json(ASSETS / "models" / "block" / f"{name}.json", model_obj)
+    variants = {
+        "facing=up": {"model": f"skycraft:block/{name}"},
+        "facing=down": {"model": f"skycraft:block/{name}", "x": 180},
+        "facing=north": {"model": f"skycraft:block/{name}", "x": 90},
+        "facing=south": {"model": f"skycraft:block/{name}", "x": 90, "y": 180},
+        "facing=east": {"model": f"skycraft:block/{name}", "x": 90, "y": 90},
+        "facing=west": {"model": f"skycraft:block/{name}", "x": 90, "y": 270},
+    }
+    write_json(ASSETS / "blockstates" / f"{name}.json", {"variants": variants})
+    write_json(
+        ASSETS / "items" / f"{name}.json",
+        {"model": {"type": "minecraft:model", "model": f"skycraft:block/{name}"}},
+    )
+
+
 def emit_loot_self(name: str) -> None:
     write_json(
         DATA / "loot_table" / "blocks" / f"{name}.json",
@@ -530,20 +555,14 @@ def emit_shaped(name: str, pattern: list[str], key: dict[str, str], result: str,
 
 
 def main() -> None:
-    # 1. Original 16x16 RGBA textures
-    textures = {
+    # 1. Original 16x16 RGBA textures (non-thruster blocks & items)
+    textures_16 = {
         "block/ship_helm_front": px_grid(make_helm_front),
         "block/ship_helm_side": px_grid(make_timber_brass_border),
         "block/ship_helm_top": px_grid(make_helm_top),
         "block/balloon_envelope": px_grid(make_balloon),
         "block/ship_propeller_front": px_grid(make_propeller_front),
         "block/ship_propeller_side": px_grid(make_propeller_side),
-        "block/aether_thruster_front": px_grid(make_thruster_front),
-        "block/aether_thruster_side": px_grid(make_thruster_side),
-        "block/ion_thruster_front": px_grid(make_ion_thruster_front),
-        "block/ion_thruster_side": px_grid(make_ion_thruster_side),
-        "block/plasma_thruster_front": px_grid(make_plasma_thruster_front),
-        "block/plasma_thruster_side": px_grid(make_plasma_thruster_side),
         "block/aether_capacitor_side": px_grid(make_capacitor_side),
         "block/aether_capacitor_top": px_grid(make_capacitor_top),
         "block/rcs_gyro": px_grid(make_rcs_gyro),
@@ -555,16 +574,22 @@ def main() -> None:
         "item/shipwright_wrench": px_grid(make_wrench),
         "item/signal_link": px_grid(make_signal_link),
     }
-    for rel, pix in textures.items():
+    for rel, pix in textures_16.items():
         write_png(ASSETS / "textures" / f"{rel}.png", 16, pix)
+
+    # 1b. High-craft 32x32 industrial thruster textures from Skycraft Model Studio
+    thruster_textures = generate_thruster_textures()
+    for rel, (size, pix) in thruster_textures.items():
+        write_png(ASSETS / "textures" / f"{rel}.png", size, pix)
+
+    all_texture_keys = sorted(set(textures_16.keys()) | set(thruster_textures.keys()))
 
     # 2. Block models, blockstates, and MC 26.4.1 items/*.json pointers
     emit_block_horizontal("ship_helm", "ship_helm_front", "ship_helm_side", "ship_helm_top")
     emit_block_cube_all("balloon_envelope", "balloon_envelope")
     emit_block_6way("ship_propeller", "ship_propeller_front", "ship_propeller_side")
-    emit_block_6way("aether_thruster", "aether_thruster_front", "aether_thruster_side")
-    emit_block_6way("ion_thruster", "ion_thruster_front", "ion_thruster_side")
-    emit_block_6way("plasma_thruster", "plasma_thruster_front", "plasma_thruster_side")
+    for tname, builder in THRUSTER_BUILDERS.items():
+        emit_block_custom_6way(tname, builder())
     emit_block_cube_bottom_top("aether_capacitor", "aether_capacitor_top", "aether_capacitor_side")
     emit_block_cube_all("rcs_gyro", "rcs_gyro")
     emit_block_horizontal(
@@ -610,7 +635,7 @@ def main() -> None:
     # 3. Atlas sources
     atlas_sources = [
         {"type": "minecraft:single", "resource": f"skycraft:{rel}"}
-        for rel in sorted(textures.keys())
+        for rel in all_texture_keys
     ]
     write_json(MC_ATLAS / "blocks.json", {"sources": atlas_sources})
 
@@ -845,7 +870,7 @@ def main() -> None:
         {
             "template": "minecraft:iron_block",
             "item": True,
-            "properties": {"hardness": 3.5, "explosion_resistance": 8.0, "sounds": "minecraft:iron_block", "requires_tool": True, "light": 6},
+            "properties": {"hardness": 3.5, "explosion_resistance": 8.0, "sounds": "minecraft:iron_block", "requires_tool": True, "light": 6, "occludes": False},
             "state_properties": {"facing": sixway},
             "default_state": {"facing": "north"},
         },
@@ -855,7 +880,7 @@ def main() -> None:
         {
             "template": "minecraft:iron_block",
             "item": True,
-            "properties": {"hardness": 4.5, "explosion_resistance": 10.0, "sounds": "minecraft:iron_block", "requires_tool": True, "light": 10},
+            "properties": {"hardness": 4.5, "explosion_resistance": 10.0, "sounds": "minecraft:iron_block", "requires_tool": True, "light": 10, "occludes": False},
             "state_properties": {"facing": sixway},
             "default_state": {"facing": "north"},
         },
@@ -865,7 +890,7 @@ def main() -> None:
         {
             "template": "minecraft:iron_block",
             "item": True,
-            "properties": {"hardness": 6.0, "explosion_resistance": 16.0, "sounds": "minecraft:iron_block", "requires_tool": True, "light": 14},
+            "properties": {"hardness": 6.0, "explosion_resistance": 16.0, "sounds": "minecraft:iron_block", "requires_tool": True, "light": 14, "occludes": False},
             "state_properties": {"facing": sixway},
             "default_state": {"facing": "north"},
         },
@@ -952,7 +977,7 @@ def main() -> None:
         },
     )
 
-    print(f"OK: generated {len(textures)} textures, 13 blocks, 2 items, 13 recipes, 11 loot tables, Horizon declarations")
+    print(f"OK: generated {len(all_texture_keys)} textures, 13 blocks, 2 items, 13 recipes, 11 loot tables, Horizon declarations")
 
 
 if __name__ == "__main__":

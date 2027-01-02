@@ -6,7 +6,8 @@
     "explosion_resistance": 8.0,
     "sounds": "minecraft:iron_block",
     "requires_tool": true,
-    "light": 6
+    "light": 6,
+    "occludes": false
   },
   "state_properties": {
     "facing": {

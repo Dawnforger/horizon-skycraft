@@ -10,11 +10,31 @@
     },
     {
       "type": "minecraft:single",
-      "resource": "skycraft:block/aether_thruster_front"
+      "resource": "skycraft:block/aether_thruster_barrel"
     },
     {
       "type": "minecraft:single",
-      "resource": "skycraft:block/aether_thruster_side"
+      "resource": "skycraft:block/aether_thruster_collar"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/aether_thruster_core"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/aether_thruster_gear"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/aether_thruster_plume"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/aether_thruster_shroud"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/aether_thruster_vent"
     },
     {
       "type": "minecraft:single",
@@ -26,11 +46,31 @@
     },
     {
       "type": "minecraft:single",
-      "resource": "skycraft:block/ion_thruster_front"
+      "resource": "skycraft:block/ion_thruster_barrel"
     },
     {
       "type": "minecraft:single",
-      "resource": "skycraft:block/ion_thruster_side"
+      "resource": "skycraft:block/ion_thruster_collar"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ion_thruster_core"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ion_thruster_gear"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ion_thruster_plume"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ion_thruster_shroud"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ion_thruster_vent"
     },
     {
       "type": "minecraft:single",
@@ -38,11 +78,31 @@
     },
     {
       "type": "minecraft:single",
-      "resource": "skycraft:block/plasma_thruster_front"
+      "resource": "skycraft:block/plasma_thruster_barrel"
     },
     {
       "type": "minecraft:single",
-      "resource": "skycraft:block/plasma_thruster_side"
+      "resource": "skycraft:block/plasma_thruster_collar"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/plasma_thruster_core"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/plasma_thruster_gear"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/plasma_thruster_plume"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/plasma_thruster_shroud"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/plasma_thruster_vent"
     },
     {
       "type": "minecraft:single",

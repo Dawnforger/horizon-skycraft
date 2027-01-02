@@ -1,8 +1,4749 @@
 {
-  "parent": "minecraft:block/cube_bottom_top",
+  "credit": "Horizon Skycraft Model Studio (Blockbench-compatible)",
+  "ambientocclusion": true,
   "textures": {
-    "top": "skycraft:block/aether_thruster_front",
-    "bottom": "skycraft:block/aether_thruster_side",
-    "side": "skycraft:block/aether_thruster_side"
+    "particle": "skycraft:block/aether_thruster_barrel",
+    "barrel": "skycraft:block/aether_thruster_barrel",
+    "shroud": "skycraft:block/aether_thruster_shroud",
+    "collar": "skycraft:block/aether_thruster_collar",
+    "gear": "skycraft:block/aether_thruster_gear",
+    "core": "skycraft:block/aether_thruster_core",
+    "vent": "skycraft:block/aether_thruster_vent"
+  },
+  "elements": [
+    {
+      "name": "mount_flange_a",
+      "from": [
+        1.6,
+        0.25,
+        5.349
+      ],
+      "to": [
+        14.4,
+        2.2,
+        10.651
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            1.6,
+            13.8,
+            14.4,
+            15.75
+          ],
+          "texture": "#shroud"
+        },
+        "east": {
+          "uv": [
+            5.349,
+            13.8,
+            10.651,
+            15.75
+          ],
+          "texture": "#shroud"
+        },
+        "south": {
+          "uv": [
+            1.6,
+            13.8,
+            14.4,
+            15.75
+          ],
+          "texture": "#shroud"
+        },
+        "west": {
+          "uv": [
+            5.349,
+            13.8,
+            10.651,
+            15.75
+          ],
+          "texture": "#shroud"
+        },
+        "up": {
+          "uv": [
+            1.6,
+            5.349,
+            14.4,
+            10.651
+          ],
+          "texture": "#barrel"
+        },
+        "down": {
+          "uv": [
+            1.6,
+            5.349,
+            14.4,
+            10.651
+          ],
+          "texture": "#shroud"
+        }
+      }
+    },
+    {
+      "name": "mount_flange_b",
+      "from": [
+        5.349,
+        0.258,
+        1.6
+      ],
+      "to": [
+        10.651,
+        2.192,
+        14.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.349,
+            13.808,
+            10.651,
+            15.742
+          ],
+          "texture": "#shroud"
+        },
+        "east": {
+          "uv": [
+            1.6,
+            13.808,
+            14.4,
+            15.742
+          ],
+          "texture": "#shroud"
+        },
+        "south": {
+          "uv": [
+            5.349,
+            13.808,
+            10.651,
+            15.742
+          ],
+          "texture": "#shroud"
+        },
+        "west": {
+          "uv": [
+            1.6,
+            13.808,
+            14.4,
+            15.742
+          ],
+          "texture": "#shroud"
+        },
+        "up": {
+          "uv": [
+            5.349,
+            1.6,
+            10.651,
+            14.4
+          ],
+          "texture": "#barrel"
+        },
+        "down": {
+          "uv": [
+            5.349,
+            1.6,
+            10.651,
+            14.4
+          ],
+          "texture": "#shroud"
+        }
+      }
+    },
+    {
+      "name": "mount_flange_c",
+      "from": [
+        1.6,
+        0.266,
+        5.349
+      ],
+      "to": [
+        14.4,
+        2.184,
+        10.651
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            1.6,
+            13.816,
+            14.4,
+            15.734
+          ],
+          "texture": "#shroud"
+        },
+        "east": {
+          "uv": [
+            5.349,
+            13.816,
+            10.651,
+            15.734
+          ],
+          "texture": "#shroud"
+        },
+        "south": {
+          "uv": [
+            1.6,
+            13.816,
+            14.4,
+            15.734
+          ],
+          "texture": "#shroud"
+        },
+        "west": {
+          "uv": [
+            5.349,
+            13.816,
+            10.651,
+            15.734
+          ],
+          "texture": "#shroud"
+        },
+        "up": {
+          "uv": [
+            1.6,
+            5.349,
+            14.4,
+            10.651
+          ],
+          "texture": "#barrel"
+        },
+        "down": {
+          "uv": [
+            1.6,
+            5.349,
+            14.4,
+            10.651
+          ],
+          "texture": "#shroud"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          1.225,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "mount_flange_d",
+      "from": [
+        5.349,
+        0.274,
+        1.6
+      ],
+      "to": [
+        10.651,
+        2.176,
+        14.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.349,
+            13.824,
+            10.651,
+            15.726
+          ],
+          "texture": "#shroud"
+        },
+        "east": {
+          "uv": [
+            1.6,
+            13.824,
+            14.4,
+            15.726
+          ],
+          "texture": "#shroud"
+        },
+        "south": {
+          "uv": [
+            5.349,
+            13.824,
+            10.651,
+            15.726
+          ],
+          "texture": "#shroud"
+        },
+        "west": {
+          "uv": [
+            1.6,
+            13.824,
+            14.4,
+            15.726
+          ],
+          "texture": "#shroud"
+        },
+        "up": {
+          "uv": [
+            5.349,
+            1.6,
+            10.651,
+            14.4
+          ],
+          "texture": "#barrel"
+        },
+        "down": {
+          "uv": [
+            5.349,
+            1.6,
+            10.651,
+            14.4
+          ],
+          "texture": "#shroud"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          1.225,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "rear_plate",
+      "from": [
+        3.6,
+        0.22,
+        3.6
+      ],
+      "to": [
+        12.4,
+        0.55,
+        12.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            3.6,
+            15.45,
+            12.4,
+            15.78
+          ],
+          "texture": "#shroud"
+        },
+        "east": {
+          "uv": [
+            3.6,
+            15.45,
+            12.4,
+            15.78
+          ],
+          "texture": "#shroud"
+        },
+        "south": {
+          "uv": [
+            3.6,
+            15.45,
+            12.4,
+            15.78
+          ],
+          "texture": "#shroud"
+        },
+        "west": {
+          "uv": [
+            3.6,
+            15.45,
+            12.4,
+            15.78
+          ],
+          "texture": "#shroud"
+        },
+        "up": {
+          "uv": [
+            3.6,
+            3.6,
+            12.4,
+            12.4
+          ],
+          "texture": "#shroud"
+        },
+        "down": {
+          "uv": [
+            3.6,
+            3.6,
+            12.4,
+            12.4
+          ],
+          "texture": "#shroud"
+        }
+      }
+    },
+    {
+      "name": "rear_fe_frame",
+      "from": [
+        5.5,
+        0.1,
+        5.5
+      ],
+      "to": [
+        10.5,
+        0.55,
+        10.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.5,
+            15.45,
+            10.5,
+            15.9
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            5.5,
+            15.45,
+            10.5,
+            15.9
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            5.5,
+            15.45,
+            10.5,
+            15.9
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            5.5,
+            15.45,
+            10.5,
+            15.9
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            5.5,
+            5.5,
+            10.5,
+            10.5
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            5.5,
+            5.5,
+            10.5,
+            10.5
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "rear_fe_socket",
+      "from": [
+        6.5,
+        0.0,
+        6.5
+      ],
+      "to": [
+        9.5,
+        0.55,
+        9.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            6.5,
+            15.45,
+            9.5,
+            16.0
+          ],
+          "texture": "#vent"
+        },
+        "east": {
+          "uv": [
+            6.5,
+            15.45,
+            9.5,
+            16.0
+          ],
+          "texture": "#vent"
+        },
+        "south": {
+          "uv": [
+            6.5,
+            15.45,
+            9.5,
+            16.0
+          ],
+          "texture": "#vent"
+        },
+        "west": {
+          "uv": [
+            6.5,
+            15.45,
+            9.5,
+            16.0
+          ],
+          "texture": "#vent"
+        },
+        "up": {
+          "uv": [
+            6.5,
+            6.5,
+            9.5,
+            9.5
+          ],
+          "texture": "#vent"
+        },
+        "down": {
+          "uv": [
+            6.5,
+            6.5,
+            9.5,
+            9.5
+          ],
+          "texture": "#vent"
+        }
+      },
+      "shade": false
+    },
+    {
+      "name": "mid_barrel_a",
+      "from": [
+        2.8,
+        2.2,
+        5.8461
+      ],
+      "to": [
+        13.2,
+        8.6,
+        10.1539
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            2.8,
+            7.4,
+            13.2,
+            13.8
+          ],
+          "texture": "#barrel"
+        },
+        "east": {
+          "uv": [
+            5.8461,
+            7.4,
+            10.1539,
+            13.8
+          ],
+          "texture": "#barrel"
+        },
+        "south": {
+          "uv": [
+            2.8,
+            7.4,
+            13.2,
+            13.8
+          ],
+          "texture": "#barrel"
+        },
+        "west": {
+          "uv": [
+            5.8461,
+            7.4,
+            10.1539,
+            13.8
+          ],
+          "texture": "#barrel"
+        },
+        "up": {
+          "uv": [
+            2.8,
+            5.8461,
+            13.2,
+            10.1539
+          ],
+          "texture": "#barrel"
+        },
+        "down": {
+          "uv": [
+            2.8,
+            5.8461,
+            13.2,
+            10.1539
+          ],
+          "texture": "#barrel"
+        }
+      }
+    },
+    {
+      "name": "mid_barrel_b",
+      "from": [
+        5.8461,
+        2.208,
+        2.8
+      ],
+      "to": [
+        10.1539,
+        8.592,
+        13.2
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.8461,
+            7.408,
+            10.1539,
+            13.792
+          ],
+          "texture": "#barrel"
+        },
+        "east": {
+          "uv": [
+            2.8,
+            7.408,
+            13.2,
+            13.792
+          ],
+          "texture": "#barrel"
+        },
+        "south": {
+          "uv": [
+            5.8461,
+            7.408,
+            10.1539,
+            13.792
+          ],
+          "texture": "#barrel"
+        },
+        "west": {
+          "uv": [
+            2.8,
+            7.408,
+            13.2,
+            13.792
+          ],
+          "texture": "#barrel"
+        },
+        "up": {
+          "uv": [
+            5.8461,
+            2.8,
+            10.1539,
+            13.2
+          ],
+          "texture": "#barrel"
+        },
+        "down": {
+          "uv": [
+            5.8461,
+            2.8,
+            10.1539,
+            13.2
+          ],
+          "texture": "#barrel"
+        }
+      }
+    },
+    {
+      "name": "mid_barrel_c",
+      "from": [
+        2.8,
+        2.216,
+        5.8461
+      ],
+      "to": [
+        13.2,
+        8.584,
+        10.1539
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            2.8,
+            7.416,
+            13.2,
+            13.784
+          ],
+          "texture": "#barrel"
+        },
+        "east": {
+          "uv": [
+            5.8461,
+            7.416,
+            10.1539,
+            13.784
+          ],
+          "texture": "#barrel"
+        },
+        "south": {
+          "uv": [
+            2.8,
+            7.416,
+            13.2,
+            13.784
+          ],
+          "texture": "#barrel"
+        },
+        "west": {
+          "uv": [
+            5.8461,
+            7.416,
+            10.1539,
+            13.784
+          ],
+          "texture": "#barrel"
+        },
+        "up": {
+          "uv": [
+            2.8,
+            5.8461,
+            13.2,
+            10.1539
+          ],
+          "texture": "#barrel"
+        },
+        "down": {
+          "uv": [
+            2.8,
+            5.8461,
+            13.2,
+            10.1539
+          ],
+          "texture": "#barrel"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          5.4,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "mid_barrel_d",
+      "from": [
+        5.8461,
+        2.224,
+        2.8
+      ],
+      "to": [
+        10.1539,
+        8.576,
+        13.2
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.8461,
+            7.424,
+            10.1539,
+            13.776
+          ],
+          "texture": "#barrel"
+        },
+        "east": {
+          "uv": [
+            2.8,
+            7.424,
+            13.2,
+            13.776
+          ],
+          "texture": "#barrel"
+        },
+        "south": {
+          "uv": [
+            5.8461,
+            7.424,
+            10.1539,
+            13.776
+          ],
+          "texture": "#barrel"
+        },
+        "west": {
+          "uv": [
+            2.8,
+            7.424,
+            13.2,
+            13.776
+          ],
+          "texture": "#barrel"
+        },
+        "up": {
+          "uv": [
+            5.8461,
+            2.8,
+            10.1539,
+            13.2
+          ],
+          "texture": "#barrel"
+        },
+        "down": {
+          "uv": [
+            5.8461,
+            2.8,
+            10.1539,
+            13.2
+          ],
+          "texture": "#barrel"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          5.4,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "conduit_ribs_n",
+      "from": [
+        7.3,
+        1.8,
+        2.0
+      ],
+      "to": [
+        8.7,
+        9.0,
+        3.1
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            7.3,
+            7.0,
+            8.7,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "east": {
+          "uv": [
+            12.9,
+            7.0,
+            14.0,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "south": {
+          "uv": [
+            7.3,
+            7.0,
+            8.7,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "west": {
+          "uv": [
+            2.0,
+            7.0,
+            3.1,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "up": {
+          "uv": [
+            7.3,
+            2.0,
+            8.7,
+            3.1
+          ],
+          "texture": "#shroud"
+        },
+        "down": {
+          "uv": [
+            7.3,
+            12.9,
+            8.7,
+            14.0
+          ],
+          "texture": "#shroud"
+        }
+      }
+    },
+    {
+      "name": "conduit_ribs_s",
+      "from": [
+        7.3,
+        1.8,
+        12.9
+      ],
+      "to": [
+        8.7,
+        9.0,
+        14.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            7.3,
+            7.0,
+            8.7,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "east": {
+          "uv": [
+            2.0,
+            7.0,
+            3.1,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "south": {
+          "uv": [
+            7.3,
+            7.0,
+            8.7,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "west": {
+          "uv": [
+            12.9,
+            7.0,
+            14.0,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "up": {
+          "uv": [
+            7.3,
+            12.9,
+            8.7,
+            14.0
+          ],
+          "texture": "#shroud"
+        },
+        "down": {
+          "uv": [
+            7.3,
+            2.0,
+            8.7,
+            3.1
+          ],
+          "texture": "#shroud"
+        }
+      }
+    },
+    {
+      "name": "conduit_ribs_w",
+      "from": [
+        2.0,
+        1.8,
+        7.3
+      ],
+      "to": [
+        3.1,
+        9.0,
+        8.7
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            12.9,
+            7.0,
+            14.0,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "east": {
+          "uv": [
+            7.3,
+            7.0,
+            8.7,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "south": {
+          "uv": [
+            2.0,
+            7.0,
+            3.1,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "west": {
+          "uv": [
+            7.3,
+            7.0,
+            8.7,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "up": {
+          "uv": [
+            2.0,
+            7.3,
+            3.1,
+            8.7
+          ],
+          "texture": "#shroud"
+        },
+        "down": {
+          "uv": [
+            2.0,
+            7.3,
+            3.1,
+            8.7
+          ],
+          "texture": "#shroud"
+        }
+      }
+    },
+    {
+      "name": "conduit_ribs_e",
+      "from": [
+        12.9,
+        1.8,
+        7.3
+      ],
+      "to": [
+        14.0,
+        9.0,
+        8.7
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            2.0,
+            7.0,
+            3.1,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "east": {
+          "uv": [
+            7.3,
+            7.0,
+            8.7,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "south": {
+          "uv": [
+            12.9,
+            7.0,
+            14.0,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "west": {
+          "uv": [
+            7.3,
+            7.0,
+            8.7,
+            14.2
+          ],
+          "texture": "#shroud"
+        },
+        "up": {
+          "uv": [
+            12.9,
+            7.3,
+            14.0,
+            8.7
+          ],
+          "texture": "#shroud"
+        },
+        "down": {
+          "uv": [
+            12.9,
+            7.3,
+            14.0,
+            8.7
+          ],
+          "texture": "#shroud"
+        }
+      }
+    },
+    {
+      "name": "side_vents_n",
+      "from": [
+        7.55,
+        3.4,
+        2.15
+      ],
+      "to": [
+        8.45,
+        7.2,
+        2.9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            7.55,
+            8.8,
+            8.45,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "east": {
+          "uv": [
+            13.1,
+            8.8,
+            13.85,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "south": {
+          "uv": [
+            7.55,
+            8.8,
+            8.45,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "west": {
+          "uv": [
+            2.15,
+            8.8,
+            2.9,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "up": {
+          "uv": [
+            7.55,
+            2.15,
+            8.45,
+            2.9
+          ],
+          "texture": "#vent"
+        },
+        "down": {
+          "uv": [
+            7.55,
+            13.1,
+            8.45,
+            13.85
+          ],
+          "texture": "#vent"
+        }
+      },
+      "shade": false,
+      "rotation": {
+        "origin": [
+          8.0,
+          5.3,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "side_vents_s",
+      "from": [
+        7.55,
+        3.4,
+        13.1
+      ],
+      "to": [
+        8.45,
+        7.2,
+        13.85
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            7.55,
+            8.8,
+            8.45,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "east": {
+          "uv": [
+            2.15,
+            8.8,
+            2.9,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "south": {
+          "uv": [
+            7.55,
+            8.8,
+            8.45,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "west": {
+          "uv": [
+            13.1,
+            8.8,
+            13.85,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "up": {
+          "uv": [
+            7.55,
+            13.1,
+            8.45,
+            13.85
+          ],
+          "texture": "#vent"
+        },
+        "down": {
+          "uv": [
+            7.55,
+            2.15,
+            8.45,
+            2.9
+          ],
+          "texture": "#vent"
+        }
+      },
+      "shade": false,
+      "rotation": {
+        "origin": [
+          8.0,
+          5.3,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "side_vents_w",
+      "from": [
+        2.15,
+        3.4,
+        7.55
+      ],
+      "to": [
+        2.9,
+        7.2,
+        8.45
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            13.1,
+            8.8,
+            13.85,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "east": {
+          "uv": [
+            7.55,
+            8.8,
+            8.45,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "south": {
+          "uv": [
+            2.15,
+            8.8,
+            2.9,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "west": {
+          "uv": [
+            7.55,
+            8.8,
+            8.45,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "up": {
+          "uv": [
+            2.15,
+            7.55,
+            2.9,
+            8.45
+          ],
+          "texture": "#vent"
+        },
+        "down": {
+          "uv": [
+            2.15,
+            7.55,
+            2.9,
+            8.45
+          ],
+          "texture": "#vent"
+        }
+      },
+      "shade": false,
+      "rotation": {
+        "origin": [
+          8.0,
+          5.3,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "side_vents_e",
+      "from": [
+        13.1,
+        3.4,
+        7.55
+      ],
+      "to": [
+        13.85,
+        7.2,
+        8.45
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            2.15,
+            8.8,
+            2.9,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "east": {
+          "uv": [
+            7.55,
+            8.8,
+            8.45,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "south": {
+          "uv": [
+            13.1,
+            8.8,
+            13.85,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "west": {
+          "uv": [
+            7.55,
+            8.8,
+            8.45,
+            12.6
+          ],
+          "texture": "#vent"
+        },
+        "up": {
+          "uv": [
+            13.1,
+            7.55,
+            13.85,
+            8.45
+          ],
+          "texture": "#vent"
+        },
+        "down": {
+          "uv": [
+            13.1,
+            7.55,
+            13.85,
+            8.45
+          ],
+          "texture": "#vent"
+        }
+      },
+      "shade": false,
+      "rotation": {
+        "origin": [
+          8.0,
+          5.3,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "collar_hub_a",
+      "from": [
+        2.1,
+        8.4,
+        5.5561
+      ],
+      "to": [
+        13.9,
+        11.4,
+        10.4439
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            2.1,
+            4.6,
+            13.9,
+            7.6
+          ],
+          "texture": "#gear"
+        },
+        "east": {
+          "uv": [
+            5.5561,
+            4.6,
+            10.4439,
+            7.6
+          ],
+          "texture": "#gear"
+        },
+        "south": {
+          "uv": [
+            2.1,
+            4.6,
+            13.9,
+            7.6
+          ],
+          "texture": "#gear"
+        },
+        "west": {
+          "uv": [
+            5.5561,
+            4.6,
+            10.4439,
+            7.6
+          ],
+          "texture": "#gear"
+        },
+        "up": {
+          "uv": [
+            2.1,
+            5.5561,
+            13.9,
+            10.4439
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            2.1,
+            5.5561,
+            13.9,
+            10.4439
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "collar_hub_b",
+      "from": [
+        5.5561,
+        8.408,
+        2.1
+      ],
+      "to": [
+        10.4439,
+        11.392,
+        13.9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.5561,
+            4.608,
+            10.4439,
+            7.592
+          ],
+          "texture": "#gear"
+        },
+        "east": {
+          "uv": [
+            2.1,
+            4.608,
+            13.9,
+            7.592
+          ],
+          "texture": "#gear"
+        },
+        "south": {
+          "uv": [
+            5.5561,
+            4.608,
+            10.4439,
+            7.592
+          ],
+          "texture": "#gear"
+        },
+        "west": {
+          "uv": [
+            2.1,
+            4.608,
+            13.9,
+            7.592
+          ],
+          "texture": "#gear"
+        },
+        "up": {
+          "uv": [
+            5.5561,
+            2.1,
+            10.4439,
+            13.9
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            5.5561,
+            2.1,
+            10.4439,
+            13.9
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "collar_hub_c",
+      "from": [
+        2.1,
+        8.416,
+        5.5561
+      ],
+      "to": [
+        13.9,
+        11.384,
+        10.4439
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            2.1,
+            4.616,
+            13.9,
+            7.584
+          ],
+          "texture": "#gear"
+        },
+        "east": {
+          "uv": [
+            5.5561,
+            4.616,
+            10.4439,
+            7.584
+          ],
+          "texture": "#gear"
+        },
+        "south": {
+          "uv": [
+            2.1,
+            4.616,
+            13.9,
+            7.584
+          ],
+          "texture": "#gear"
+        },
+        "west": {
+          "uv": [
+            5.5561,
+            4.616,
+            10.4439,
+            7.584
+          ],
+          "texture": "#gear"
+        },
+        "up": {
+          "uv": [
+            2.1,
+            5.5561,
+            13.9,
+            10.4439
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            2.1,
+            5.5561,
+            13.9,
+            10.4439
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          9.9,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "collar_hub_d",
+      "from": [
+        5.5561,
+        8.424,
+        2.1
+      ],
+      "to": [
+        10.4439,
+        11.376,
+        13.9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.5561,
+            4.624,
+            10.4439,
+            7.576
+          ],
+          "texture": "#gear"
+        },
+        "east": {
+          "uv": [
+            2.1,
+            4.624,
+            13.9,
+            7.576
+          ],
+          "texture": "#gear"
+        },
+        "south": {
+          "uv": [
+            5.5561,
+            4.624,
+            10.4439,
+            7.576
+          ],
+          "texture": "#gear"
+        },
+        "west": {
+          "uv": [
+            2.1,
+            4.624,
+            13.9,
+            7.576
+          ],
+          "texture": "#gear"
+        },
+        "up": {
+          "uv": [
+            5.5561,
+            2.1,
+            10.4439,
+            13.9
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            5.5561,
+            2.1,
+            10.4439,
+            13.9
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          9.9,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "cooling_gear_t0",
+      "from": [
+        7.125,
+        8.5,
+        0.5
+      ],
+      "to": [
+        8.875,
+        11.3,
+        2.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            7.125,
+            4.7,
+            8.875,
+            7.5
+          ],
+          "texture": "#gear"
+        },
+        "east": {
+          "uv": [
+            13.6,
+            4.7,
+            15.5,
+            7.5
+          ],
+          "texture": "#gear"
+        },
+        "south": {
+          "uv": [
+            7.125,
+            4.7,
+            8.875,
+            7.5
+          ],
+          "texture": "#gear"
+        },
+        "west": {
+          "uv": [
+            0.5,
+            4.7,
+            2.4,
+            7.5
+          ],
+          "texture": "#gear"
+        },
+        "up": {
+          "uv": [
+            7.125,
+            0.5,
+            8.875,
+            2.4
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            7.125,
+            13.6,
+            8.875,
+            15.5
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "cooling_gear_t1",
+      "from": [
+        7.125,
+        8.505,
+        13.6
+      ],
+      "to": [
+        8.875,
+        11.295,
+        15.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            7.125,
+            4.705,
+            8.875,
+            7.495
+          ],
+          "texture": "#gear"
+        },
+        "east": {
+          "uv": [
+            0.5,
+            4.705,
+            2.4,
+            7.495
+          ],
+          "texture": "#gear"
+        },
+        "south": {
+          "uv": [
+            7.125,
+            4.705,
+            8.875,
+            7.495
+          ],
+          "texture": "#gear"
+        },
+        "west": {
+          "uv": [
+            13.6,
+            4.705,
+            15.5,
+            7.495
+          ],
+          "texture": "#gear"
+        },
+        "up": {
+          "uv": [
+            7.125,
+            13.6,
+            8.875,
+            15.5
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            7.125,
+            0.5,
+            8.875,
+            2.4
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "cooling_gear_t2",
+      "from": [
+        0.5,
+        8.51,
+        7.125
+      ],
+      "to": [
+        2.4,
+        11.29,
+        8.875
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            13.6,
+            4.71,
+            15.5,
+            7.49
+          ],
+          "texture": "#gear"
+        },
+        "east": {
+          "uv": [
+            7.125,
+            4.71,
+            8.875,
+            7.49
+          ],
+          "texture": "#gear"
+        },
+        "south": {
+          "uv": [
+            0.5,
+            4.71,
+            2.4,
+            7.49
+          ],
+          "texture": "#gear"
+        },
+        "west": {
+          "uv": [
+            7.125,
+            4.71,
+            8.875,
+            7.49
+          ],
+          "texture": "#gear"
+        },
+        "up": {
+          "uv": [
+            0.5,
+            7.125,
+            2.4,
+            8.875
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            0.5,
+            7.125,
+            2.4,
+            8.875
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "cooling_gear_t3",
+      "from": [
+        13.6,
+        8.515,
+        7.125
+      ],
+      "to": [
+        15.5,
+        11.285,
+        8.875
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.5,
+            4.715,
+            2.4,
+            7.485
+          ],
+          "texture": "#gear"
+        },
+        "east": {
+          "uv": [
+            7.125,
+            4.715,
+            8.875,
+            7.485
+          ],
+          "texture": "#gear"
+        },
+        "south": {
+          "uv": [
+            13.6,
+            4.715,
+            15.5,
+            7.485
+          ],
+          "texture": "#gear"
+        },
+        "west": {
+          "uv": [
+            7.125,
+            4.715,
+            8.875,
+            7.485
+          ],
+          "texture": "#gear"
+        },
+        "up": {
+          "uv": [
+            13.6,
+            7.125,
+            15.5,
+            8.875
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            13.6,
+            7.125,
+            15.5,
+            8.875
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "cooling_gear_t4",
+      "from": [
+        7.125,
+        8.5,
+        0.5
+      ],
+      "to": [
+        8.875,
+        11.3,
+        2.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            7.125,
+            4.7,
+            8.875,
+            7.5
+          ],
+          "texture": "#gear"
+        },
+        "east": {
+          "uv": [
+            13.6,
+            4.7,
+            15.5,
+            7.5
+          ],
+          "texture": "#gear"
+        },
+        "south": {
+          "uv": [
+            7.125,
+            4.7,
+            8.875,
+            7.5
+          ],
+          "texture": "#gear"
+        },
+        "west": {
+          "uv": [
+            0.5,
+            4.7,
+            2.4,
+            7.5
+          ],
+          "texture": "#gear"
+        },
+        "up": {
+          "uv": [
+            7.125,
+            0.5,
+            8.875,
+            2.4
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            7.125,
+            13.6,
+            8.875,
+            15.5
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          9.9,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "cooling_gear_t5",
+      "from": [
+        7.125,
+        8.505,
+        13.6
+      ],
+      "to": [
+        8.875,
+        11.295,
+        15.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            7.125,
+            4.705,
+            8.875,
+            7.495
+          ],
+          "texture": "#gear"
+        },
+        "east": {
+          "uv": [
+            0.5,
+            4.705,
+            2.4,
+            7.495
+          ],
+          "texture": "#gear"
+        },
+        "south": {
+          "uv": [
+            7.125,
+            4.705,
+            8.875,
+            7.495
+          ],
+          "texture": "#gear"
+        },
+        "west": {
+          "uv": [
+            13.6,
+            4.705,
+            15.5,
+            7.495
+          ],
+          "texture": "#gear"
+        },
+        "up": {
+          "uv": [
+            7.125,
+            13.6,
+            8.875,
+            15.5
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            7.125,
+            0.5,
+            8.875,
+            2.4
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          9.9,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "cooling_gear_t6",
+      "from": [
+        0.5,
+        8.51,
+        7.125
+      ],
+      "to": [
+        2.4,
+        11.29,
+        8.875
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            13.6,
+            4.71,
+            15.5,
+            7.49
+          ],
+          "texture": "#gear"
+        },
+        "east": {
+          "uv": [
+            7.125,
+            4.71,
+            8.875,
+            7.49
+          ],
+          "texture": "#gear"
+        },
+        "south": {
+          "uv": [
+            0.5,
+            4.71,
+            2.4,
+            7.49
+          ],
+          "texture": "#gear"
+        },
+        "west": {
+          "uv": [
+            7.125,
+            4.71,
+            8.875,
+            7.49
+          ],
+          "texture": "#gear"
+        },
+        "up": {
+          "uv": [
+            0.5,
+            7.125,
+            2.4,
+            8.875
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            0.5,
+            7.125,
+            2.4,
+            8.875
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          9.9,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "cooling_gear_t7",
+      "from": [
+        13.6,
+        8.515,
+        7.125
+      ],
+      "to": [
+        15.5,
+        11.285,
+        8.875
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.5,
+            4.715,
+            2.4,
+            7.485
+          ],
+          "texture": "#gear"
+        },
+        "east": {
+          "uv": [
+            7.125,
+            4.715,
+            8.875,
+            7.485
+          ],
+          "texture": "#gear"
+        },
+        "south": {
+          "uv": [
+            13.6,
+            4.715,
+            15.5,
+            7.485
+          ],
+          "texture": "#gear"
+        },
+        "west": {
+          "uv": [
+            7.125,
+            4.715,
+            8.875,
+            7.485
+          ],
+          "texture": "#gear"
+        },
+        "up": {
+          "uv": [
+            13.6,
+            7.125,
+            15.5,
+            8.875
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            13.6,
+            7.125,
+            15.5,
+            8.875
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          9.9,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "heat_collar_n",
+      "from": [
+        5.2705,
+        11.2,
+        1.7
+      ],
+      "to": [
+        10.7295,
+        13.0,
+        3.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.2705,
+            3.0,
+            10.7295,
+            4.8
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            12.6,
+            3.0,
+            14.3,
+            4.8
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            5.2705,
+            3.0,
+            10.7295,
+            4.8
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            1.7,
+            3.0,
+            3.4,
+            4.8
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            5.2705,
+            1.7,
+            10.7295,
+            3.4
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            5.2705,
+            12.6,
+            10.7295,
+            14.3
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "heat_collar_s",
+      "from": [
+        5.2705,
+        11.2,
+        12.6
+      ],
+      "to": [
+        10.7295,
+        13.0,
+        14.3
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.2705,
+            3.0,
+            10.7295,
+            4.8
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            1.7,
+            3.0,
+            3.4,
+            4.8
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            5.2705,
+            3.0,
+            10.7295,
+            4.8
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            12.6,
+            3.0,
+            14.3,
+            4.8
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            5.2705,
+            12.6,
+            10.7295,
+            14.3
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            5.2705,
+            1.7,
+            10.7295,
+            3.4
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "heat_collar_w",
+      "from": [
+        1.7,
+        11.206,
+        5.2705
+      ],
+      "to": [
+        3.4,
+        12.994,
+        10.7295
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            12.6,
+            3.006,
+            14.3,
+            4.794
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            5.2705,
+            3.006,
+            10.7295,
+            4.794
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            1.7,
+            3.006,
+            3.4,
+            4.794
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            5.2705,
+            3.006,
+            10.7295,
+            4.794
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            1.7,
+            5.2705,
+            3.4,
+            10.7295
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            1.7,
+            5.2705,
+            3.4,
+            10.7295
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "heat_collar_e",
+      "from": [
+        12.6,
+        11.206,
+        5.2705
+      ],
+      "to": [
+        14.3,
+        12.994,
+        10.7295
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            1.7,
+            3.006,
+            3.4,
+            4.794
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            5.2705,
+            3.006,
+            10.7295,
+            4.794
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            12.6,
+            3.006,
+            14.3,
+            4.794
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            5.2705,
+            3.006,
+            10.7295,
+            4.794
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            12.6,
+            5.2705,
+            14.3,
+            10.7295
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            12.6,
+            5.2705,
+            14.3,
+            10.7295
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "heat_collar_nw",
+      "from": [
+        5.2705,
+        11.212,
+        1.7
+      ],
+      "to": [
+        10.7295,
+        12.988,
+        3.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.2705,
+            3.012,
+            10.7295,
+            4.788
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            12.6,
+            3.012,
+            14.3,
+            4.788
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            5.2705,
+            3.012,
+            10.7295,
+            4.788
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            1.7,
+            3.012,
+            3.4,
+            4.788
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            5.2705,
+            1.7,
+            10.7295,
+            3.4
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            5.2705,
+            12.6,
+            10.7295,
+            14.3
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          12.1,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "heat_collar_se",
+      "from": [
+        5.2705,
+        11.212,
+        12.6
+      ],
+      "to": [
+        10.7295,
+        12.988,
+        14.3
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.2705,
+            3.012,
+            10.7295,
+            4.788
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            1.7,
+            3.012,
+            3.4,
+            4.788
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            5.2705,
+            3.012,
+            10.7295,
+            4.788
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            12.6,
+            3.012,
+            14.3,
+            4.788
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            5.2705,
+            12.6,
+            10.7295,
+            14.3
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            5.2705,
+            1.7,
+            10.7295,
+            3.4
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          12.1,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "heat_collar_sw",
+      "from": [
+        1.7,
+        11.218,
+        5.2705
+      ],
+      "to": [
+        3.4,
+        12.982,
+        10.7295
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            12.6,
+            3.018,
+            14.3,
+            4.782
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            5.2705,
+            3.018,
+            10.7295,
+            4.782
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            1.7,
+            3.018,
+            3.4,
+            4.782
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            5.2705,
+            3.018,
+            10.7295,
+            4.782
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            1.7,
+            5.2705,
+            3.4,
+            10.7295
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            1.7,
+            5.2705,
+            3.4,
+            10.7295
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          12.1,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "heat_collar_ne",
+      "from": [
+        12.6,
+        11.218,
+        5.2705
+      ],
+      "to": [
+        14.3,
+        12.982,
+        10.7295
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            1.7,
+            3.018,
+            3.4,
+            4.782
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            5.2705,
+            3.018,
+            10.7295,
+            4.782
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            12.6,
+            3.018,
+            14.3,
+            4.782
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            5.2705,
+            3.018,
+            10.7295,
+            4.782
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            12.6,
+            5.2705,
+            14.3,
+            10.7295
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            12.6,
+            5.2705,
+            14.3,
+            10.7295
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          12.1,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "nozzle_bell_n",
+      "from": [
+        5.1255,
+        12.4,
+        1.35
+      ],
+      "to": [
+        10.8745,
+        15.6,
+        3.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.1255,
+            0.4,
+            10.8745,
+            3.6
+          ],
+          "texture": "#shroud"
+        },
+        "east": {
+          "uv": [
+            12.6,
+            0.4,
+            14.65,
+            3.6
+          ],
+          "texture": "#shroud"
+        },
+        "south": {
+          "uv": [
+            5.1255,
+            0.4,
+            10.8745,
+            3.6
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            1.35,
+            0.4,
+            3.4,
+            3.6
+          ],
+          "texture": "#shroud"
+        },
+        "up": {
+          "uv": [
+            5.1255,
+            1.35,
+            10.8745,
+            3.4
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            5.1255,
+            12.6,
+            10.8745,
+            14.65
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "nozzle_bell_s",
+      "from": [
+        5.1255,
+        12.4,
+        12.6
+      ],
+      "to": [
+        10.8745,
+        15.6,
+        14.65
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.1255,
+            0.4,
+            10.8745,
+            3.6
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            1.35,
+            0.4,
+            3.4,
+            3.6
+          ],
+          "texture": "#shroud"
+        },
+        "south": {
+          "uv": [
+            5.1255,
+            0.4,
+            10.8745,
+            3.6
+          ],
+          "texture": "#shroud"
+        },
+        "west": {
+          "uv": [
+            12.6,
+            0.4,
+            14.65,
+            3.6
+          ],
+          "texture": "#shroud"
+        },
+        "up": {
+          "uv": [
+            5.1255,
+            12.6,
+            10.8745,
+            14.65
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            5.1255,
+            1.35,
+            10.8745,
+            3.4
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "nozzle_bell_w",
+      "from": [
+        1.35,
+        12.406,
+        5.1255
+      ],
+      "to": [
+        3.4,
+        15.594,
+        10.8745
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            12.6,
+            0.406,
+            14.65,
+            3.594
+          ],
+          "texture": "#shroud"
+        },
+        "east": {
+          "uv": [
+            5.1255,
+            0.406,
+            10.8745,
+            3.594
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            1.35,
+            0.406,
+            3.4,
+            3.594
+          ],
+          "texture": "#shroud"
+        },
+        "west": {
+          "uv": [
+            5.1255,
+            0.406,
+            10.8745,
+            3.594
+          ],
+          "texture": "#shroud"
+        },
+        "up": {
+          "uv": [
+            1.35,
+            5.1255,
+            3.4,
+            10.8745
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            1.35,
+            5.1255,
+            3.4,
+            10.8745
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "nozzle_bell_e",
+      "from": [
+        12.6,
+        12.406,
+        5.1255
+      ],
+      "to": [
+        14.65,
+        15.594,
+        10.8745
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            1.35,
+            0.406,
+            3.4,
+            3.594
+          ],
+          "texture": "#shroud"
+        },
+        "east": {
+          "uv": [
+            5.1255,
+            0.406,
+            10.8745,
+            3.594
+          ],
+          "texture": "#shroud"
+        },
+        "south": {
+          "uv": [
+            12.6,
+            0.406,
+            14.65,
+            3.594
+          ],
+          "texture": "#shroud"
+        },
+        "west": {
+          "uv": [
+            5.1255,
+            0.406,
+            10.8745,
+            3.594
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            12.6,
+            5.1255,
+            14.65,
+            10.8745
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            12.6,
+            5.1255,
+            14.65,
+            10.8745
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "nozzle_bell_nw",
+      "from": [
+        5.1255,
+        12.412,
+        1.35
+      ],
+      "to": [
+        10.8745,
+        15.588,
+        3.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.1255,
+            0.412,
+            10.8745,
+            3.588
+          ],
+          "texture": "#shroud"
+        },
+        "east": {
+          "uv": [
+            12.6,
+            0.412,
+            14.65,
+            3.588
+          ],
+          "texture": "#shroud"
+        },
+        "south": {
+          "uv": [
+            5.1255,
+            0.412,
+            10.8745,
+            3.588
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            1.35,
+            0.412,
+            3.4,
+            3.588
+          ],
+          "texture": "#shroud"
+        },
+        "up": {
+          "uv": [
+            5.1255,
+            1.35,
+            10.8745,
+            3.4
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            5.1255,
+            12.6,
+            10.8745,
+            14.65
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          14.0,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "nozzle_bell_se",
+      "from": [
+        5.1255,
+        12.412,
+        12.6
+      ],
+      "to": [
+        10.8745,
+        15.588,
+        14.65
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.1255,
+            0.412,
+            10.8745,
+            3.588
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            1.35,
+            0.412,
+            3.4,
+            3.588
+          ],
+          "texture": "#shroud"
+        },
+        "south": {
+          "uv": [
+            5.1255,
+            0.412,
+            10.8745,
+            3.588
+          ],
+          "texture": "#shroud"
+        },
+        "west": {
+          "uv": [
+            12.6,
+            0.412,
+            14.65,
+            3.588
+          ],
+          "texture": "#shroud"
+        },
+        "up": {
+          "uv": [
+            5.1255,
+            12.6,
+            10.8745,
+            14.65
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            5.1255,
+            1.35,
+            10.8745,
+            3.4
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          14.0,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "nozzle_bell_sw",
+      "from": [
+        1.35,
+        12.418,
+        5.1255
+      ],
+      "to": [
+        3.4,
+        15.582,
+        10.8745
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            12.6,
+            0.418,
+            14.65,
+            3.582
+          ],
+          "texture": "#shroud"
+        },
+        "east": {
+          "uv": [
+            5.1255,
+            0.418,
+            10.8745,
+            3.582
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            1.35,
+            0.418,
+            3.4,
+            3.582
+          ],
+          "texture": "#shroud"
+        },
+        "west": {
+          "uv": [
+            5.1255,
+            0.418,
+            10.8745,
+            3.582
+          ],
+          "texture": "#shroud"
+        },
+        "up": {
+          "uv": [
+            1.35,
+            5.1255,
+            3.4,
+            10.8745
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            1.35,
+            5.1255,
+            3.4,
+            10.8745
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          14.0,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "nozzle_bell_ne",
+      "from": [
+        12.6,
+        12.418,
+        5.1255
+      ],
+      "to": [
+        14.65,
+        15.582,
+        10.8745
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            1.35,
+            0.418,
+            3.4,
+            3.582
+          ],
+          "texture": "#shroud"
+        },
+        "east": {
+          "uv": [
+            5.1255,
+            0.418,
+            10.8745,
+            3.582
+          ],
+          "texture": "#shroud"
+        },
+        "south": {
+          "uv": [
+            12.6,
+            0.418,
+            14.65,
+            3.582
+          ],
+          "texture": "#shroud"
+        },
+        "west": {
+          "uv": [
+            5.1255,
+            0.418,
+            10.8745,
+            3.582
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            12.6,
+            5.1255,
+            14.65,
+            10.8745
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            12.6,
+            5.1255,
+            14.65,
+            10.8745
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          14.0,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "exit_lip_n",
+      "from": [
+        5.519,
+        15.2,
+        2.3
+      ],
+      "to": [
+        10.481,
+        16.0,
+        3.6
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.519,
+            0.0,
+            10.481,
+            0.8
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            12.4,
+            0.0,
+            13.7,
+            0.8
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            5.519,
+            0.0,
+            10.481,
+            0.8
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            2.3,
+            0.0,
+            3.6,
+            0.8
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            5.519,
+            2.3,
+            10.481,
+            3.6
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            5.519,
+            12.4,
+            10.481,
+            13.7
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "exit_lip_s",
+      "from": [
+        5.519,
+        15.2,
+        12.4
+      ],
+      "to": [
+        10.481,
+        16.0,
+        13.7
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.519,
+            0.0,
+            10.481,
+            0.8
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            2.3,
+            0.0,
+            3.6,
+            0.8
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            5.519,
+            0.0,
+            10.481,
+            0.8
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            12.4,
+            0.0,
+            13.7,
+            0.8
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            5.519,
+            12.4,
+            10.481,
+            13.7
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            5.519,
+            2.3,
+            10.481,
+            3.6
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "exit_lip_w",
+      "from": [
+        2.3,
+        15.206,
+        5.519
+      ],
+      "to": [
+        3.6,
+        15.994,
+        10.481
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            12.4,
+            0.006,
+            13.7,
+            0.794
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            5.519,
+            0.006,
+            10.481,
+            0.794
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            2.3,
+            0.006,
+            3.6,
+            0.794
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            5.519,
+            0.006,
+            10.481,
+            0.794
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            2.3,
+            5.519,
+            3.6,
+            10.481
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            2.3,
+            5.519,
+            3.6,
+            10.481
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "exit_lip_e",
+      "from": [
+        12.4,
+        15.206,
+        5.519
+      ],
+      "to": [
+        13.7,
+        15.994,
+        10.481
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            2.3,
+            0.006,
+            3.6,
+            0.794
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            5.519,
+            0.006,
+            10.481,
+            0.794
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            12.4,
+            0.006,
+            13.7,
+            0.794
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            5.519,
+            0.006,
+            10.481,
+            0.794
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            12.4,
+            5.519,
+            13.7,
+            10.481
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            12.4,
+            5.519,
+            13.7,
+            10.481
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "exit_lip_nw",
+      "from": [
+        5.519,
+        15.212,
+        2.3
+      ],
+      "to": [
+        10.481,
+        15.988,
+        3.6
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.519,
+            0.012,
+            10.481,
+            0.788
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            12.4,
+            0.012,
+            13.7,
+            0.788
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            5.519,
+            0.012,
+            10.481,
+            0.788
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            2.3,
+            0.012,
+            3.6,
+            0.788
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            5.519,
+            2.3,
+            10.481,
+            3.6
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            5.519,
+            12.4,
+            10.481,
+            13.7
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          15.6,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "exit_lip_se",
+      "from": [
+        5.519,
+        15.212,
+        12.4
+      ],
+      "to": [
+        10.481,
+        15.988,
+        13.7
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.519,
+            0.012,
+            10.481,
+            0.788
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            2.3,
+            0.012,
+            3.6,
+            0.788
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            5.519,
+            0.012,
+            10.481,
+            0.788
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            12.4,
+            0.012,
+            13.7,
+            0.788
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            5.519,
+            12.4,
+            10.481,
+            13.7
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            5.519,
+            2.3,
+            10.481,
+            3.6
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          15.6,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "exit_lip_sw",
+      "from": [
+        2.3,
+        15.218,
+        5.519
+      ],
+      "to": [
+        3.6,
+        15.982,
+        10.481
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            12.4,
+            0.018,
+            13.7,
+            0.782
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            5.519,
+            0.018,
+            10.481,
+            0.782
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            2.3,
+            0.018,
+            3.6,
+            0.782
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            5.519,
+            0.018,
+            10.481,
+            0.782
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            2.3,
+            5.519,
+            3.6,
+            10.481
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            2.3,
+            5.519,
+            3.6,
+            10.481
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          15.6,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "exit_lip_ne",
+      "from": [
+        12.4,
+        15.218,
+        5.519
+      ],
+      "to": [
+        13.7,
+        15.982,
+        10.481
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            2.3,
+            0.018,
+            3.6,
+            0.782
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            5.519,
+            0.018,
+            10.481,
+            0.782
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            12.4,
+            0.018,
+            13.7,
+            0.782
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            5.519,
+            0.018,
+            10.481,
+            0.782
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            12.4,
+            5.519,
+            13.7,
+            10.481
+          ],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [
+            12.4,
+            5.519,
+            13.7,
+            10.481
+          ],
+          "texture": "#collar"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          15.6,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "turbine_core_a",
+      "from": [
+        3.35,
+        12.0,
+        6.0739
+      ],
+      "to": [
+        12.65,
+        12.95,
+        9.9261
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            3.35,
+            3.05,
+            12.65,
+            4.0
+          ],
+          "texture": "#core"
+        },
+        "east": {
+          "uv": [
+            6.0739,
+            3.05,
+            9.9261,
+            4.0
+          ],
+          "texture": "#core"
+        },
+        "south": {
+          "uv": [
+            3.35,
+            3.05,
+            12.65,
+            4.0
+          ],
+          "texture": "#core"
+        },
+        "west": {
+          "uv": [
+            6.0739,
+            3.05,
+            9.9261,
+            4.0
+          ],
+          "texture": "#core"
+        },
+        "up": {
+          "uv": [
+            3.35,
+            6.0739,
+            12.65,
+            9.9261
+          ],
+          "texture": "#core"
+        },
+        "down": {
+          "uv": [
+            3.35,
+            6.0739,
+            12.65,
+            9.9261
+          ],
+          "texture": "#core"
+        }
+      },
+      "shade": false
+    },
+    {
+      "name": "turbine_core_b",
+      "from": [
+        6.0739,
+        12.008,
+        3.35
+      ],
+      "to": [
+        9.9261,
+        12.942,
+        12.65
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            6.0739,
+            3.058,
+            9.9261,
+            3.992
+          ],
+          "texture": "#core"
+        },
+        "east": {
+          "uv": [
+            3.35,
+            3.058,
+            12.65,
+            3.992
+          ],
+          "texture": "#core"
+        },
+        "south": {
+          "uv": [
+            6.0739,
+            3.058,
+            9.9261,
+            3.992
+          ],
+          "texture": "#core"
+        },
+        "west": {
+          "uv": [
+            3.35,
+            3.058,
+            12.65,
+            3.992
+          ],
+          "texture": "#core"
+        },
+        "up": {
+          "uv": [
+            6.0739,
+            3.35,
+            9.9261,
+            12.65
+          ],
+          "texture": "#core"
+        },
+        "down": {
+          "uv": [
+            6.0739,
+            3.35,
+            9.9261,
+            12.65
+          ],
+          "texture": "#core"
+        }
+      },
+      "shade": false
+    },
+    {
+      "name": "turbine_core_c",
+      "from": [
+        3.35,
+        12.016,
+        6.0739
+      ],
+      "to": [
+        12.65,
+        12.934,
+        9.9261
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            3.35,
+            3.066,
+            12.65,
+            3.984
+          ],
+          "texture": "#core"
+        },
+        "east": {
+          "uv": [
+            6.0739,
+            3.066,
+            9.9261,
+            3.984
+          ],
+          "texture": "#core"
+        },
+        "south": {
+          "uv": [
+            3.35,
+            3.066,
+            12.65,
+            3.984
+          ],
+          "texture": "#core"
+        },
+        "west": {
+          "uv": [
+            6.0739,
+            3.066,
+            9.9261,
+            3.984
+          ],
+          "texture": "#core"
+        },
+        "up": {
+          "uv": [
+            3.35,
+            6.0739,
+            12.65,
+            9.9261
+          ],
+          "texture": "#core"
+        },
+        "down": {
+          "uv": [
+            3.35,
+            6.0739,
+            12.65,
+            9.9261
+          ],
+          "texture": "#core"
+        }
+      },
+      "shade": false,
+      "rotation": {
+        "origin": [
+          8.0,
+          12.475,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "turbine_core_d",
+      "from": [
+        6.0739,
+        12.024,
+        3.35
+      ],
+      "to": [
+        9.9261,
+        12.926,
+        12.65
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            6.0739,
+            3.074,
+            9.9261,
+            3.976
+          ],
+          "texture": "#core"
+        },
+        "east": {
+          "uv": [
+            3.35,
+            3.074,
+            12.65,
+            3.976
+          ],
+          "texture": "#core"
+        },
+        "south": {
+          "uv": [
+            6.0739,
+            3.074,
+            9.9261,
+            3.976
+          ],
+          "texture": "#core"
+        },
+        "west": {
+          "uv": [
+            3.35,
+            3.074,
+            12.65,
+            3.976
+          ],
+          "texture": "#core"
+        },
+        "up": {
+          "uv": [
+            6.0739,
+            3.35,
+            9.9261,
+            12.65
+          ],
+          "texture": "#core"
+        },
+        "down": {
+          "uv": [
+            6.0739,
+            3.35,
+            9.9261,
+            12.65
+          ],
+          "texture": "#core"
+        }
+      },
+      "shade": false,
+      "rotation": {
+        "origin": [
+          8.0,
+          12.475,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "core_hub_a",
+      "from": [
+        6.0,
+        12.95,
+        7.1716
+      ],
+      "to": [
+        10.0,
+        13.6,
+        8.8284
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            6.0,
+            2.4,
+            10.0,
+            3.05
+          ],
+          "texture": "#core"
+        },
+        "east": {
+          "uv": [
+            7.1716,
+            2.4,
+            8.8284,
+            3.05
+          ],
+          "texture": "#core"
+        },
+        "south": {
+          "uv": [
+            6.0,
+            2.4,
+            10.0,
+            3.05
+          ],
+          "texture": "#core"
+        },
+        "west": {
+          "uv": [
+            7.1716,
+            2.4,
+            8.8284,
+            3.05
+          ],
+          "texture": "#core"
+        },
+        "up": {
+          "uv": [
+            6.0,
+            7.1716,
+            10.0,
+            8.8284
+          ],
+          "texture": "#core"
+        },
+        "down": {
+          "uv": [
+            6.0,
+            7.1716,
+            10.0,
+            8.8284
+          ],
+          "texture": "#core"
+        }
+      },
+      "shade": false
+    },
+    {
+      "name": "core_hub_b",
+      "from": [
+        7.1716,
+        12.958,
+        6.0
+      ],
+      "to": [
+        8.8284,
+        13.592,
+        10.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            7.1716,
+            2.408,
+            8.8284,
+            3.042
+          ],
+          "texture": "#core"
+        },
+        "east": {
+          "uv": [
+            6.0,
+            2.408,
+            10.0,
+            3.042
+          ],
+          "texture": "#core"
+        },
+        "south": {
+          "uv": [
+            7.1716,
+            2.408,
+            8.8284,
+            3.042
+          ],
+          "texture": "#core"
+        },
+        "west": {
+          "uv": [
+            6.0,
+            2.408,
+            10.0,
+            3.042
+          ],
+          "texture": "#core"
+        },
+        "up": {
+          "uv": [
+            7.1716,
+            6.0,
+            8.8284,
+            10.0
+          ],
+          "texture": "#core"
+        },
+        "down": {
+          "uv": [
+            7.1716,
+            6.0,
+            8.8284,
+            10.0
+          ],
+          "texture": "#core"
+        }
+      },
+      "shade": false
+    },
+    {
+      "name": "core_hub_c",
+      "from": [
+        6.0,
+        12.966,
+        7.1716
+      ],
+      "to": [
+        10.0,
+        13.584,
+        8.8284
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            6.0,
+            2.416,
+            10.0,
+            3.034
+          ],
+          "texture": "#core"
+        },
+        "east": {
+          "uv": [
+            7.1716,
+            2.416,
+            8.8284,
+            3.034
+          ],
+          "texture": "#core"
+        },
+        "south": {
+          "uv": [
+            6.0,
+            2.416,
+            10.0,
+            3.034
+          ],
+          "texture": "#core"
+        },
+        "west": {
+          "uv": [
+            7.1716,
+            2.416,
+            8.8284,
+            3.034
+          ],
+          "texture": "#core"
+        },
+        "up": {
+          "uv": [
+            6.0,
+            7.1716,
+            10.0,
+            8.8284
+          ],
+          "texture": "#core"
+        },
+        "down": {
+          "uv": [
+            6.0,
+            7.1716,
+            10.0,
+            8.8284
+          ],
+          "texture": "#core"
+        }
+      },
+      "shade": false,
+      "rotation": {
+        "origin": [
+          8.0,
+          13.275,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    },
+    {
+      "name": "core_hub_d",
+      "from": [
+        7.1716,
+        12.974,
+        6.0
+      ],
+      "to": [
+        8.8284,
+        13.576,
+        10.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            7.1716,
+            2.424,
+            8.8284,
+            3.026
+          ],
+          "texture": "#core"
+        },
+        "east": {
+          "uv": [
+            6.0,
+            2.424,
+            10.0,
+            3.026
+          ],
+          "texture": "#core"
+        },
+        "south": {
+          "uv": [
+            7.1716,
+            2.424,
+            8.8284,
+            3.026
+          ],
+          "texture": "#core"
+        },
+        "west": {
+          "uv": [
+            6.0,
+            2.424,
+            10.0,
+            3.026
+          ],
+          "texture": "#core"
+        },
+        "up": {
+          "uv": [
+            7.1716,
+            6.0,
+            8.8284,
+            10.0
+          ],
+          "texture": "#core"
+        },
+        "down": {
+          "uv": [
+            7.1716,
+            6.0,
+            8.8284,
+            10.0
+          ],
+          "texture": "#core"
+        }
+      },
+      "shade": false,
+      "rotation": {
+        "origin": [
+          8.0,
+          13.275,
+          8.0
+        ],
+        "axis": "y",
+        "angle": 45.0
+      }
+    }
+  ],
+  "display": {
+    "gui": {
+      "rotation": [
+        28,
+        135,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.625,
+        0.625,
+        0.625
+      ]
+    },
+    "ground": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        0.25,
+        0.25,
+        0.25
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.375,
+        0.375,
+        0.375
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        0,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    }
   }
 }

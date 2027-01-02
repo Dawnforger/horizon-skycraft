@@ -5,3 +5,4 @@ mod/Cargo.lock
 dist/*.hmod
 __pycache__/
 *.pyc
+tools/previews/

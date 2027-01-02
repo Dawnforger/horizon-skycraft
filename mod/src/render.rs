@@ -2,7 +2,10 @@
 
 use crate::game::{lock, parse_state_string};
 use crate::sim::physics::{FlightState, VesselPose, shortest_angle_delta_deg};
-use crate::sim::vessel::{ID_GYRO, ID_PROPELLER, VesselBlock, VesselStats};
+use crate::sim::vessel::{
+    ID_GYRO, ID_ION_THRUSTER, ID_PLASMA_THRUSTER, ID_PROPELLER, ID_THRUSTER, VesselBlock,
+    VesselStats,
+};
 use mod_api::{BlockEntityDrawContext, ClientHost};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -208,8 +211,76 @@ pub fn submit(host: &dyn ClientHost, pos: [i32; 3], draw: &mut dyn BlockEntityDr
             draw.rotate_about([0.0, 1.0, 0.0], v.propeller_spin_deg * 0.5, [0.5, 0.5, 0.5]);
         }
         draw.block(key, &prop_pairs);
+        if v.energy_fe > 0
+            && let Some((sprite, base_len, width)) = thruster_plume_spec(&b.block_id)
+        {
+            let facing = b.properties.get("facing").map(String::as_str).unwrap_or("north");
+            let active = if facing == "down" {
+                let hover_floor = if v.hover_lock { 0.42 } else { 0.0 };
+                (v.thrust_output as f32).max(hover_floor)
+            } else {
+                v.thrust_output as f32
+            };
+            if active > 0.03 {
+                let anim = draw.animation_time() as f32;
+                let phase = (b.local[0] as f32 * 1.3 + b.local[2] as f32 * 2.1) * 0.7;
+                let flicker = 0.88 + 0.14 * (anim * 1.65 + phase).sin();
+                let len = base_len * (0.25 + 0.75 * active) * flicker;
+                draw_thruster_plume(draw, sprite, facing, len, width);
+            }
+        }
         draw.pop();
     }
+    draw.pop();
+}
+
+fn thruster_plume_spec(block_id: &str) -> Option<(&'static str, f32, f32)> {
+    match block_id {
+        ID_THRUSTER => Some(("skycraft:block/aether_thruster_plume", 2.2, 0.34)),
+        ID_ION_THRUSTER => Some(("skycraft:block/ion_thruster_plume", 2.8, 0.36)),
+        ID_PLASMA_THRUSTER => Some(("skycraft:block/plasma_thruster_plume", 3.6, 0.44)),
+        _ => None,
+    }
+}
+
+/// Renders a fullbright, double-sided crossed exhaust plume shooting out of a thruster nozzle.
+fn draw_thruster_plume(
+    draw: &mut dyn BlockEntityDrawContext,
+    sprite: &str,
+    facing: &str,
+    len: f32,
+    half_w: f32,
+) {
+    draw.push();
+    match facing {
+        "down" => draw.rotate_about([1.0, 0.0, 0.0], 180.0, [0.5, 0.5, 0.5]),
+        "north" => draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.5, 0.5, 0.5]),
+        "south" => draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.5, 0.5, 0.5]),
+        "east" => draw.rotate_about([0.0, 0.0, 1.0], -90.0, [0.5, 0.5, 0.5]),
+        "west" => draw.rotate_about([0.0, 0.0, 1.0], 90.0, [0.5, 0.5, 0.5]),
+        _ => {}
+    }
+    let y0 = 0.84;
+    let y1 = y0 + len;
+    let lo = 0.5 - half_w;
+    let hi = 0.5 + half_w;
+    let uv = [0.0, 0.0, 16.0, 16.0];
+
+    let saved_light = draw.light();
+    draw.set_light(0x00F0_00F0);
+    draw.set_shade(false);
+    draw.unlit(true);
+
+    // Crossed plane 1 (XY plane at z=0.5, both sides)
+    draw.quad(sprite, [[lo, y1, 0.5], [lo, y0, 0.5], [hi, y0, 0.5], [hi, y1, 0.5]], uv, 0xFFFFFF);
+    draw.quad(sprite, [[hi, y1, 0.5], [hi, y0, 0.5], [lo, y0, 0.5], [lo, y1, 0.5]], uv, 0xFFFFFF);
+    // Crossed plane 2 (ZY plane at x=0.5, both sides)
+    draw.quad(sprite, [[0.5, y1, lo], [0.5, y0, lo], [0.5, y0, hi], [0.5, y1, hi]], uv, 0xFFFFFF);
+    draw.quad(sprite, [[0.5, y1, hi], [0.5, y0, hi], [0.5, y0, lo], [0.5, y1, lo]], uv, 0xFFFFFF);
+
+    draw.unlit(false);
+    draw.set_shade(true);
+    draw.set_light(saved_light);
     draw.pop();
 }
 
