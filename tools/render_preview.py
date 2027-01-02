@@ -164,74 +164,93 @@ def render_view(
     half = size * 0.5
     px_scale = size * scale
 
+    # Collect quads into opaque pass (with Z-write) and translucent pass (sorted back-to-front).
+    opaque_quads: list[tuple[dict[str, Any], np.ndarray, np.ndarray, float, np.ndarray]] = []
+    trans_quads: list[tuple[float, dict[str, Any], np.ndarray, np.ndarray, float, np.ndarray]] = []
+
     for el in data["elements"]:
         for q in _element_quads(el, textures):
             v_cam = q["verts"] @ R_cam.T
             n_cam = q["normal"] @ R_cam.T
-            # Back-face cull in camera space (camera looks toward -Z, so front faces have n_z > 0)
             if n_cam[2] <= 1e-4:
                 continue
 
             if q["shade"]:
                 diff_k = max(0.0, float(np.dot(n_cam, light_key)))
                 diff_f = max(0.0, float(np.dot(n_cam, light_fill)))
-                # Subtle rim lighting for metallic feel
                 rim = (1.0 - max(0.0, float(n_cam[2]))) ** 2 * 0.22
                 lit = min(1.25, 0.34 + 0.62 * diff_k + 0.24 * diff_f + rim)
             else:
                 lit = 1.25
 
             tex = _load_texture(q["tex"], tex_cache)
-            th, tw, _ = tex.shape
+            has_semi = bool(np.any((tex[:, :, 3] > 0.02) & (tex[:, :, 3] < 0.98)))
+            if has_semi:
+                mean_z = float(np.mean(v_cam[:, 2]))
+                trans_quads.append((mean_z, q, v_cam, n_cam, lit, tex))
+            else:
+                opaque_quads.append((q, v_cam, n_cam, lit, tex))
 
-            sx = half + v_cam[:, 0] * px_scale
-            sy = half - v_cam[:, 1] * px_scale
-            sz = v_cam[:, 2]
+    def rasterize(q: dict[str, Any], v_cam: np.ndarray, lit: float, tex: np.ndarray, blend: bool) -> None:
+        th, tw, _ = tex.shape
+        sx = half + v_cam[:, 0] * px_scale
+        sy = half - v_cam[:, 1] * px_scale
+        sz = v_cam[:, 2]
 
-            # Rasterize as 2 triangles: (0, 1, 2) and (0, 2, 3)
-            for i0, i1, i2 in ((0, 1, 2), (0, 2, 3)):
-                x0, y0, z0 = sx[i0], sy[i0], sz[i0]
-                x1, y1, z1 = sx[i1], sy[i1], sz[i1]
-                x2, y2, z2 = sx[i2], sy[i2], sz[i2]
+        for i0, i1, i2 in ((0, 1, 2), (0, 2, 3)):
+            x0, y0, z0 = sx[i0], sy[i0], sz[i0]
+            x1, y1, z1 = sx[i1], sy[i1], sz[i1]
+            x2, y2, z2 = sx[i2], sy[i2], sz[i2]
 
-                min_x = max(0, int(math.floor(min(x0, x1, x2))))
-                max_x = min(size - 1, int(math.ceil(max(x0, x1, x2))))
-                min_y = max(0, int(math.floor(min(y0, y1, y2))))
-                max_y = min(size - 1, int(math.ceil(max(y0, y1, y2))))
-                if min_x > max_x or min_y > max_y:
+            min_x = max(0, int(math.floor(min(x0, x1, x2))))
+            max_x = min(size - 1, int(math.ceil(max(x0, x1, x2))))
+            min_y = max(0, int(math.floor(min(y0, y1, y2))))
+            max_y = min(size - 1, int(math.ceil(max(y0, y1, y2))))
+            if min_x > max_x or min_y > max_y:
+                continue
+
+            denom = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+            if abs(denom) < 1e-8:
+                continue
+
+            xs = np.arange(min_x, max_x + 1, dtype=np.float64)[None, :] + 0.5
+            ys = np.arange(min_y, max_y + 1, dtype=np.float64)[:, None] + 0.5
+
+            w0 = ((y1 - y2) * (xs - x2) + (x2 - x1) * (ys - y2)) / denom
+            w1 = ((y2 - y0) * (xs - x2) + (x0 - x2) * (ys - y2)) / denom
+            w2 = 1.0 - w0 - w1
+
+            inside = (w0 >= -1e-4) & (w1 >= -1e-4) & (w2 >= -1e-4)
+            if not np.any(inside):
+                continue
+
+            z = w0 * z0 + w1 * z1 + w2 * z2
+            z_slice = z_buf[min_y : max_y + 1, min_x : max_x + 1]
+            mask = inside & (z > z_slice)
+            if not np.any(mask):
+                continue
+
+            u = w0 * q["uvs"][i0, 0] + w1 * q["uvs"][i1, 0] + w2 * q["uvs"][i2, 0]
+            v = w0 * q["uvs"][i0, 1] + w1 * q["uvs"][i1, 1] + w2 * q["uvs"][i2, 1]
+            tx = np.clip((u * tw).astype(np.int32), 0, tw - 1)
+            ty = np.clip((v * th).astype(np.int32), 0, th - 1)
+            rgba = tex[ty, tx]
+
+            if blend:
+                vis = mask & (rgba[:, :, 3] > 0.02)
+                if not np.any(vis):
                     continue
-
-                denom = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
-                if abs(denom) < 1e-8:
-                    continue
-
-                xs = np.arange(min_x, max_x + 1, dtype=np.float64)[None, :] + 0.5
-                ys = np.arange(min_y, max_y + 1, dtype=np.float64)[:, None] + 0.5
-
-                w0 = ((y1 - y2) * (xs - x2) + (x2 - x1) * (ys - y2)) / denom
-                w1 = ((y2 - y0) * (xs - x2) + (x0 - x2) * (ys - y2)) / denom
-                w2 = 1.0 - w0 - w1
-
-                inside = (w0 >= -1e-4) & (w1 >= -1e-4) & (w2 >= -1e-4)
-                if not np.any(inside):
-                    continue
-
-                z = w0 * z0 + w1 * z1 + w2 * z2
-                z_slice = z_buf[min_y : max_y + 1, min_x : max_x + 1]
-                mask = inside & (z > z_slice)
-                if not np.any(mask):
-                    continue
-
-                u = w0 * q["uvs"][i0, 0] + w1 * q["uvs"][i1, 0] + w2 * q["uvs"][i2, 0]
-                v = w0 * q["uvs"][i0, 1] + w1 * q["uvs"][i1, 1] + w2 * q["uvs"][i2, 1]
-                tx = np.clip((u * tw).astype(np.int32), 0, tw - 1)
-                ty = np.clip((v * th).astype(np.int32), 0, th - 1)
-                rgba = tex[ty, tx]
-
+                a = rgba[:, :, 3:4]
+                src = np.clip(rgba[:, :, :3] * lit, 0.0, 1.0)
+                c_slice = color_buf[min_y : max_y + 1, min_x : max_x + 1]
+                c_slice[vis] = src[vis] * a[vis] + c_slice[vis] * (1.0 - a[vis])
+                if not q["shade"]:
+                    g_slice = glow_buf[min_y : max_y + 1, min_x : max_x + 1]
+                    g_slice[vis] = np.clip(g_slice[vis] + rgba[:, :, :3][vis] * a[vis], 0.0, 1.0)
+            else:
                 vis = mask & (rgba[:, :, 3] > 0.5)
                 if not np.any(vis):
                     continue
-
                 z_slice[vis] = z[vis]
                 rgb = np.clip(rgba[:, :, :3] * lit, 0.0, 1.0)
                 c_slice = color_buf[min_y : max_y + 1, min_x : max_x + 1]
@@ -239,6 +258,12 @@ def render_view(
                 if not q["shade"]:
                     g_slice = glow_buf[min_y : max_y + 1, min_x : max_x + 1]
                     g_slice[vis] = rgba[:, :, :3][vis]
+
+    for q, v_cam, _, lit, tex in opaque_quads:
+        rasterize(q, v_cam, lit, tex, blend=False)
+    trans_quads.sort(key=lambda item: item[0])
+    for _, q, v_cam, _, lit, tex in trans_quads:
+        rasterize(q, v_cam, lit, tex, blend=True)
 
     base_img = Image.fromarray((np.clip(color_buf, 0.0, 1.0) * 255).astype(np.uint8), "RGB")
     if np.any(glow_buf > 0.05):
@@ -253,14 +278,28 @@ def render_view(
     return base_img
 
 
-def render_contact_sheet(model_names: list[str], out_path: pathlib.Path, tile: int = 280) -> None:
+def render_contact_sheet(
+    model_names: list[str],
+    out_path: pathlib.Path,
+    tile: int = 280,
+    upright: bool = False,
+) -> None:
     """Renders a multi-angle studio lineup sheet (rows = models, cols = 4 camera angles)."""
-    views = [
-        ("3/4 Nozzle Hero", -38.0, 18.0, True),
-        ("Nozzle Head-On", -90.0, 0.0, True),
-        ("Side Profile", 0.0, 6.0, True),
-        ("Rear / Flange 3/4", 132.0, 22.0, True),
-    ]
+    if upright:
+        # Upright console/block views (front = -Z looking toward +Z, yaw=180 shows -Z head-on!)
+        views = [
+            ("Captain 3/4 Hero", 150.0, 22.0, False, 0.54),
+            ("Captain Head-On", 180.0, 14.0, False, 0.56),
+            ("Side Profile", 90.0, 10.0, False, 0.56),
+            ("Rear / Avionics 3/4", -36.0, 22.0, False, 0.54),
+        ]
+    else:
+        views = [
+            ("3/4 Nozzle Hero", -38.0, 18.0, True, 0.62),
+            ("Nozzle Head-On", -90.0, 0.0, True, 0.62),
+            ("Side Profile", 0.0, 6.0, True, 0.62),
+            ("Rear / Flange 3/4", 132.0, 22.0, True, 0.62),
+        ]
     pad = 12
     header_h = 34
     label_w = 150
@@ -270,7 +309,7 @@ def render_contact_sheet(model_names: list[str], out_path: pathlib.Path, tile: i
     sheet = Image.new("RGB", (w, h), (10, 16, 26))
     draw = ImageDraw.Draw(sheet)
 
-    for ci, (vname, _, _, _) in enumerate(views):
+    for ci, (vname, _, _, _, _) in enumerate(views):
         x = label_w + pad + ci * (tile + pad)
         draw.text((x + 6, 10), vname, fill=(180, 224, 245))
 
@@ -281,9 +320,9 @@ def render_contact_sheet(model_names: list[str], out_path: pathlib.Path, tile: i
         draw.text((14, y + tile // 2 - 12), pretty, fill=(238, 214, 152))
         data = json.loads(mpath.read_text(encoding="utf-8"))
         draw.text((14, y + tile // 2 + 6), f"{len(data['elements'])} elements", fill=(138, 166, 192))
-        for ci, (_, yaw, pitch, horiz) in enumerate(views):
+        for ci, (_, yaw, pitch, horiz, sc) in enumerate(views):
             x = label_w + pad + ci * (tile + pad)
-            im = render_view(mpath, yaw, pitch, size=tile, flip_horizontal_axis=horiz)
+            im = render_view(mpath, yaw, pitch, size=tile, scale=sc, flip_horizontal_axis=horiz)
             sheet.paste(im, (x, y))
             draw.rectangle([x, y, x + tile - 1, y + tile - 1], outline=(42, 74, 104))
 
@@ -296,6 +335,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Render 3D preview sheets for Skycraft MC block models")
     ap.add_argument("models", nargs="*", help="Model names under assets/skycraft/models/block/")
     ap.add_argument("--all-thrusters", action="store_true", help="Render the 3-tier thruster lineup")
+    ap.add_argument("--upright", action="store_true", help="Use upright console/block camera angles")
     ap.add_argument("--out", type=pathlib.Path, default=PREVIEW_DIR / "thrusters_lineup.png")
     ap.add_argument("--tile", type=int, default=280)
     args = ap.parse_args()
@@ -303,7 +343,7 @@ def main() -> None:
     names = list(args.models)
     if args.all_thrusters or not names:
         names = ["aether_thruster", "ion_thruster", "plasma_thruster"]
-    render_contact_sheet(names, args.out, tile=args.tile)
+    render_contact_sheet(names, args.out, tile=args.tile, upright=args.upright)
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ TOOLS_DIR = pathlib.Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
+from models.helm import build_ship_helm_model, generate_helm_textures
 from models.thrusters import THRUSTER_BUILDERS, generate_thruster_textures
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -508,6 +509,18 @@ def emit_block_6way(name: str, front: str, side: str) -> None:
     )
 
 
+def emit_block_custom_horizontal(name: str, model_obj: dict) -> None:
+    """Emits a custom multi-element 3D Minecraft block model with 4-way horizontal blockstates."""
+    write_json(ASSETS / "models" / "block" / f"{name}.json", model_obj)
+    rot = {"north": 0, "east": 90, "south": 180, "west": 270}
+    variants = {f"facing={d}": {"model": f"skycraft:block/{name}", "y": y} for d, y in rot.items()}
+    write_json(ASSETS / "blockstates" / f"{name}.json", {"variants": variants})
+    write_json(
+        ASSETS / "items" / f"{name}.json",
+        {"model": {"type": "minecraft:model", "model": f"skycraft:block/{name}"}},
+    )
+
+
 def emit_block_custom_6way(name: str, model_obj: dict) -> None:
     """Emits a custom multi-element 3D Minecraft block model with 6-way directional blockstates."""
     write_json(ASSETS / "models" / "block" / f"{name}.json", model_obj)
@@ -555,11 +568,8 @@ def emit_shaped(name: str, pattern: list[str], key: dict[str, str], result: str,
 
 
 def main() -> None:
-    # 1. Original 16x16 RGBA textures (non-thruster blocks & items)
+    # 1. Original 16x16 RGBA textures (remaining classic blocks & items)
     textures_16 = {
-        "block/ship_helm_front": px_grid(make_helm_front),
-        "block/ship_helm_side": px_grid(make_timber_brass_border),
-        "block/ship_helm_top": px_grid(make_helm_top),
         "block/balloon_envelope": px_grid(make_balloon),
         "block/ship_propeller_front": px_grid(make_propeller_front),
         "block/ship_propeller_side": px_grid(make_propeller_side),
@@ -577,15 +587,15 @@ def main() -> None:
     for rel, pix in textures_16.items():
         write_png(ASSETS / "textures" / f"{rel}.png", 16, pix)
 
-    # 1b. High-craft 32x32 industrial thruster textures from Skycraft Model Studio
-    thruster_textures = generate_thruster_textures()
-    for rel, (size, pix) in thruster_textures.items():
+    # 1b. High-craft 32x32/64x64 Model Studio textures (thrusters + holographic ship helm)
+    studio_textures = {**generate_thruster_textures(), **generate_helm_textures()}
+    for rel, (size, pix) in studio_textures.items():
         write_png(ASSETS / "textures" / f"{rel}.png", size, pix)
 
-    all_texture_keys = sorted(set(textures_16.keys()) | set(thruster_textures.keys()))
+    all_texture_keys = sorted(set(textures_16.keys()) | set(studio_textures.keys()))
 
     # 2. Block models, blockstates, and MC 26.4.1 items/*.json pointers
-    emit_block_horizontal("ship_helm", "ship_helm_front", "ship_helm_side", "ship_helm_top")
+    emit_block_custom_horizontal("ship_helm", build_ship_helm_model())
     emit_block_cube_all("balloon_envelope", "balloon_envelope")
     emit_block_6way("ship_propeller", "ship_propeller_front", "ship_propeller_side")
     for tname, builder in THRUSTER_BUILDERS.items():
@@ -832,9 +842,9 @@ def main() -> None:
     write_json(
         hblock / "ship_helm.json",
         {
-            "template": "minecraft:oak_planks",
+            "template": "minecraft:iron_block",
             "item": True,
-            "properties": {"hardness": 2.5, "explosion_resistance": 6.0, "sounds": "minecraft:oak_planks", "requires_tool": False},
+            "properties": {"hardness": 2.5, "explosion_resistance": 6.0, "sounds": "minecraft:iron_block", "requires_tool": False, "light": 8, "occludes": False},
             "state_properties": {"facing": cardinal},
             "default_state": {"facing": "north"},
         },

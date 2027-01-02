@@ -110,15 +110,35 @@
     },
     {
       "type": "minecraft:single",
-      "resource": "skycraft:block/ship_helm_front"
+      "resource": "skycraft:block/ship_helm_beam"
     },
     {
       "type": "minecraft:single",
-      "resource": "skycraft:block/ship_helm_side"
+      "resource": "skycraft:block/ship_helm_chassis"
     },
     {
       "type": "minecraft:single",
-      "resource": "skycraft:block/ship_helm_top"
+      "resource": "skycraft:block/ship_helm_console"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ship_helm_emitter"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ship_helm_holo_center"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ship_helm_holo_left"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ship_helm_holo_right"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/ship_helm_trim"
     },
     {
       "type": "minecraft:single",

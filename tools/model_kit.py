@@ -75,10 +75,12 @@ class ModelBuilder:
         textures: dict[str, str],
         *,
         ambientocclusion: bool = True,
+        render_type: str | None = None,
         display: dict[str, Any] | None = None,
     ) -> None:
         self.textures = dict(textures)
         self.ambientocclusion = ambientocclusion
+        self.render_type = render_type
         self.display = display if display is not None else DEFAULT_DISPLAY
         self.elements: list[dict[str, Any]] = []
 
@@ -401,10 +403,13 @@ class ModelBuilder:
         errs = self.validate()
         if errs:
             raise ValueError("Invalid MC model:\n  " + "\n  ".join(errs))
-        return {
+        out: dict[str, Any] = {
             "credit": "Horizon Skycraft Model Studio (Blockbench-compatible)",
             "ambientocclusion": self.ambientocclusion,
-            "textures": self.textures,
-            "elements": self.elements,
-            "display": self.display,
         }
+        if self.render_type is not None:
+            out["render_type"] = self.render_type
+        out["textures"] = self.textures
+        out["elements"] = self.elements
+        out["display"] = self.display
+        return out
