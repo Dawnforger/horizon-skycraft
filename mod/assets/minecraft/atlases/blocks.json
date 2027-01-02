@@ -134,6 +134,22 @@
     },
     {
       "type": "minecraft:single",
+      "resource": "skycraft:block/rift_event_horizon"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/rift_nebula_swirl"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/rift_outer_halo"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/rift_plasma_ring"
+    },
+    {
+      "type": "minecraft:single",
       "resource": "skycraft:block/ship_helm_beam"
     },
     {

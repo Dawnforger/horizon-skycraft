@@ -18,6 +18,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from models.helm import build_ship_helm_model, generate_helm_textures
+from models.portal import generate_portal_textures
 from models.seat import build_pilot_seat_model, generate_pilot_seat_textures
 from models.thrusters import THRUSTER_BUILDERS, generate_thruster_textures
 
@@ -588,11 +589,12 @@ def main() -> None:
     for rel, pix in textures_16.items():
         write_png(ASSETS / "textures" / f"{rel}.png", 16, pix)
 
-    # 1b. High-craft 32x32/64x64 Model Studio textures (thrusters + ship helm + pilot seat)
+    # 1b. High-craft 32x32/64x64/128x128 Model Studio textures (thrusters, helm, seat, portal rift)
     studio_textures = {
         **generate_thruster_textures(),
         **generate_helm_textures(),
         **generate_pilot_seat_textures(),
+        **generate_portal_textures(),
     }
     for rel, (size, pix) in studio_textures.items():
         write_png(ASSETS / "textures" / f"{rel}.png", size, pix)

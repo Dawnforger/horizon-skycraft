@@ -34,6 +34,10 @@ pub fn ship_sync_channel() -> PayloadId {
     PayloadId(format!("{NS}:ship_sync"))
 }
 
+pub fn rift_sync_channel() -> PayloadId {
+    PayloadId(format!("{NS}:rift_sync"))
+}
+
 /// Snapshot sent from server to client when opening/refreshing the Helm Dashboard.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HelmSnapshot {

@@ -12,6 +12,7 @@ mod game;
 mod helm_ui;
 mod keybinds;
 mod pilot;
+mod portal;
 mod render;
 mod seats;
 mod signal;
@@ -22,21 +23,26 @@ mod world_store;
 
 use game::{HelmAction, HelmSnapshot, MOD_ID, lock};
 use mod_api::{
-    CameraDistanceEvent, CameraPoseEvent, ClientHost, ClientTickPostEvent, Command, ENERGY,
-    EntityMountEvent, Flow, GeneralEntityCategory, GeneralSavePolicy, Hand, Hooks, HostSide,
-    IPayloadContext, IPayloadHandler, InputKeyEvent, InteractionAttempt, InteractionKey,
-    InteractionKeyMappingTriggeredEvent, InteractionResult, LevelTickPostEvent,
+    CameraDistanceEvent, CameraPoseEvent, ClientHost, ClientTickPostEvent, Command,
+    CommandArgumentValue, ENERGY, EntityMountEvent, Flow, GeneralEntityCategory, GeneralSavePolicy,
+    Hand, Hooks, HostSide, IPayloadContext, IPayloadHandler, InputKeyEvent, InteractionAttempt,
+    InteractionKey, InteractionKeyMappingTriggeredEvent, InteractionResult, LevelTickPostEvent,
     LocalPlayerMovedEvent, MovementInputV2Event, PayloadBytes, PayloadHandleError,
-    PlayerTickPostEvent, PlayerTickPreEvent, RegisterCommandsEvent, Registrar, RegistrationContext,
-    RenderGuiPostEvent, RightClickBlockEvent, RunModCommandEvent, ScreenKeyPressedPreEvent,
-    ScreenMouseButtonPressedPreEvent, ScreenRenderPostEvent, ServerHost, Text, TriState,
-    WorldSavedEvent, horizon_mod,
+    PlayerTickPostEvent, PlayerTickPreEvent, RegisterCommandsEvent, RegisterEntityRenderersEvent,
+    Registrar, RegistrationContext, RenderGuiPostEvent, RightClickBlockEvent, RunModCommandEvent,
+    ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent, ScreenRenderPostEvent, ServerHost,
+    Text, TriState, WorldSavedEvent, horizon_mod,
 };
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use world_store::SkycraftState;
 
-const COMMANDS: [&str; 1] = ["skycraft status"];
+const COMMANDS: [&str; 4] = [
+    "skycraft status",
+    "skycraft portal",
+    "skycraft portal <radius:integer>",
+    "skycraft portal <mode:word> [radius:integer]",
+];
 
 struct SkycraftMod {
     state: Arc<SkycraftState>,
@@ -108,6 +114,18 @@ impl IPayloadHandler for ShipSyncClient {
         if let Some(vessel) = render::decode_sync(&bytes.0) {
             render::upsert(vessel);
         }
+        Ok(())
+    }
+}
+
+struct RiftSyncClient;
+impl IPayloadHandler for RiftSyncClient {
+    fn handle(
+        &self,
+        bytes: PayloadBytes,
+        _context: &mut dyn IPayloadContext,
+    ) -> Result<(), PayloadHandleError> {
+        portal::apply_client_sync(&bytes.0);
         Ok(())
     }
 }
@@ -321,6 +339,7 @@ impl Hooks for SkycraftMod {
         let mut reg = payloads.registrar("1");
         reg.play_to_client(game::helm_sync_channel(), Some(Arc::new(HelmSyncClient)));
         reg.play_to_client(game::ship_sync_channel(), Some(Arc::new(ShipSyncClient)));
+        reg.play_to_client(game::rift_sync_channel(), Some(Arc::new(RiftSyncClient)));
         reg.play_to_server(
             game::helm_action_channel(),
             Arc::new(HelmActionServer(s.clone())),
@@ -427,6 +446,20 @@ impl Hooks for SkycraftMod {
             &[],
         );
 
+        // Volumetric cosmic dimensional rift portal entity (`skycraft:rift_portal`).
+        let _ = r.declare_general_entity(
+            portal::ENTITY_RIFT_PORTAL,
+            GeneralEntityCategory::Misc,
+            12.0,
+            12.0,
+            GeneralSavePolicy::NoSave,
+            false,
+            16,
+            2,
+            0,
+            &[],
+        );
+
         // Interactive & directional blocks.
         let helm_key = r.block_key(sim::vessel::ID_HELM);
         r.block_part(helm_key, blocks::ShipHelmPart(s.clone()));
@@ -497,6 +530,17 @@ impl Hooks for SkycraftMod {
         r.block_part(mooring_key, blocks::MooringPostPart(s));
     }
 
+    fn register_entity_renderers(
+        &self,
+        _cx: &RegistrationContext,
+        event: &mut RegisterEntityRenderersEvent<'_>,
+    ) {
+        event.renderers.register(
+            portal::ENTITY_RIFT_PORTAL.to_owned(),
+            Arc::new(portal::RiftPortalRenderer),
+        );
+    }
+
     fn level_tick_post(&self, host: HostSide, event: &mut LevelTickPostEvent) {
         if let HostSide::Server(server) = host {
             let tick = self.state.server_tick.fetch_add(1, Ordering::Relaxed) + 1;
@@ -506,6 +550,7 @@ impl Hooks for SkycraftMod {
             self.state.flush_dirty();
             self.state.save_docked_state();
             seats::cleanup_empty_seats(&self.state, server, event.level, tick.is_multiple_of(100));
+            portal::tick_rift_portals(&self.state, server);
             signal::tick_active_pulses(&self.state, server, event.level);
             solid::server_level_tick(&self.state, server, event.level);
         }
@@ -724,6 +769,71 @@ impl Hooks for SkycraftMod {
     fn run_mod_command(&self, host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flow {
         if event.command.literals.first().map(String::as_str) != Some("skycraft") {
             return Flow::Continue;
+        }
+        let sub = event.command.literals.get(1).map(String::as_str);
+        if sub == Some("portal") {
+            let mut mode: Option<String> = None;
+            let mut radius_opt: Option<f32> = None;
+            for arg in &event.command.arguments {
+                match (&arg.name[..], &arg.value) {
+                    ("mode", CommandArgumentValue::String(s)) => mode = Some(s.clone()),
+                    ("radius", CommandArgumentValue::Integer(n)) => {
+                        radius_opt = Some((*n as f32).clamp(3.0, 24.0));
+                    }
+                    _ => {}
+                }
+            }
+            if mode.as_deref() == Some("clear") {
+                let closed = portal::close_all_rifts(&self.state);
+                let _ = host.commands().feedback(Text::literal(format!(
+                    "Collapsing {closed} dimensional rift portal(s)."
+                )));
+                return Flow::Cancel;
+            }
+            let theme = mode
+                .as_deref()
+                .map(portal::PortalTheme::from_name)
+                .unwrap_or_default();
+            let radius = radius_opt.unwrap_or(7.0);
+            let dim = event
+                .command
+                .dimension
+                .id(host)
+                .unwrap_or_else(|| "minecraft:overworld".to_owned());
+            let Some(level) = host.level(&dim).or_else(|| host.level("minecraft:overworld")) else {
+                return Flow::Cancel;
+            };
+            let yaw = event.command.rotation[0];
+            let yaw_rad = f64::from(yaw).to_radians();
+            let dist = f64::from(radius) * 2.2 + 8.0;
+            let center = [
+                event.command.position[0] - yaw_rad.sin() * dist,
+                event.command.position[1] + f64::from(radius) * 0.45 + 2.0,
+                event.command.position[2] + yaw_rad.cos() * dist,
+            ];
+            let face_player_yaw = (yaw + 180.0).rem_euclid(360.0);
+            let msg = match portal::spawn_rift_portal(
+                &self.state,
+                host,
+                level,
+                &dim,
+                center,
+                face_player_yaw,
+                radius,
+                theme,
+                "minecraft:the_nether".to_owned(),
+                20 * 120,
+            ) {
+                Some(_) => format!(
+                    "Opened {} dimensional rift (radius {:.0}b, diameter {:.0}b) ahead. Use `/skycraft portal clear` to close.",
+                    theme.code(),
+                    radius,
+                    radius * 2.0
+                ),
+                None => "Could not spawn dimensional rift at this position.".to_owned(),
+            };
+            let _ = host.commands().feedback(Text::literal(msg));
+            return Flow::Cancel;
         }
         let (count, blocks) = self.state.summary();
         let line = format!(

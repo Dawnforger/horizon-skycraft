@@ -74,6 +74,7 @@ pub struct SkycraftState {
     pub loaded_world: Mutex<Option<PathBuf>>,
     pub grounded_players: Mutex<BTreeMap<u128, GroundedEntry>>,
     pub seat_bindings: Mutex<BTreeMap<u32, SeatBinding>>,
+    pub rift_portals: Mutex<BTreeMap<u32, crate::portal::ActiveRiftPortal>>,
     pub server_tick: AtomicU64,
 }
 

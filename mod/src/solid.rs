@@ -62,6 +62,7 @@ pub fn server_level_tick(state: &SkycraftState, host: &mut dyn ServerHost, level
         .map(|p| p.entity().id())
         .collect();
     skip_entity_ids.extend(lock(&state.seat_bindings).keys().copied());
+    skip_entity_ids.extend(lock(&state.rift_portals).keys().copied());
 
     for entity in entities {
         if skip_entity_ids.contains(&entity.id()) {
