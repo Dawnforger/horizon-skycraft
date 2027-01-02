@@ -40,6 +40,24 @@ pub struct ActiveVessel {
 
 type GroundedEntry = (bool, [f64; 3], u64);
 
+/// Live invisible `skycraft:seat` entity binding for either a docked chair or a flying ship.
+#[derive(Clone, Debug)]
+pub enum SeatBinding {
+    /// Player seated in a docked `skycraft:pilot_seat` block in the world.
+    Docked {
+        block_pos: [i32; 3],
+        rider_uuid: u128,
+    },
+    /// Player seated on a flying vessel (either as pilot or as a crew passenger).
+    Vessel {
+        ship_id: String,
+        local_pos: [f64; 3],
+        local_yaw: f32,
+        rider_uuid: u128,
+        is_pilot: bool,
+    },
+}
+
 /// Shared mod state across hooks, parts, and payload handlers.
 #[derive(Default)]
 pub struct SkycraftState {
@@ -55,6 +73,7 @@ pub struct SkycraftState {
     docked_dirty: Mutex<bool>,
     pub loaded_world: Mutex<Option<PathBuf>>,
     pub grounded_players: Mutex<BTreeMap<u128, GroundedEntry>>,
+    pub seat_bindings: Mutex<BTreeMap<u32, SeatBinding>>,
     pub server_tick: AtomicU64,
 }
 

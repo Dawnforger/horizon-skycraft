@@ -4,10 +4,11 @@
 
 Built from scratch on the Occultism gold-standard architecture — no fragmented 10-mod Java stack, no chunk-bloating NBT, no `/command`-required gameplay, and 100% original pixel art.
 
-## What Ships in `0.1.0-alpha.8`
+## What Ships in `0.1.0-alpha.9`
 
-- **13 Blocks + 2 Tools** (all survival-craftable with vanilla ingredients):
-  - `skycraft:ship_helm` — right-click to open the custom brass-and-slate **Helm Dashboard** (`mod_screen_open`) with **Flight** and **Controls** tabs; right-click with the Shipwright Wrench for a dry-run hull scan.
+- **14 Blocks + 2 Tools** (all survival-craftable with vanilla ingredients):
+  - `skycraft:ship_helm` — 3D holographic bridge console; right-click to open the custom brass-and-slate **Helm Dashboard** (`mod_screen_open`) with **Flight** and **Controls** tabs; right-click with the Shipwright Wrench for a dry-run hull scan.
+  - `skycraft:pilot_seat` — 3D Starfleet-style Captain's Command Chair with smooth zero-stutter seated flight for captains & multi-crew passengers (right-click to sit on docked or flying ships; taking the Helm automatically seats you in the nearest Pilot Seat or behind the Helm).
   - `skycraft:balloon_envelope` — stitched canvas lift blocks (`+12` lift each in atmosphere; fades to `0` at the Karman line).
   - `skycraft:ship_propeller` — timber/brass atmospheric propulsion (full thrust with steam boiler fuel, `40%` emergency cruise without).
   - `skycraft:aether_thruster` (T1, `50,000 FE`), `skycraft:ion_thruster` (T2, `250,000 FE`, high efficiency), `skycraft:plasma_thruster` (T3, `1,000,000 FE`, capital class) — tiered FE thrusters exposing Horizon's **`ENERGY`** capability (works in atmosphere and space; downward-facing thrusters provide rocket VTOL lift).

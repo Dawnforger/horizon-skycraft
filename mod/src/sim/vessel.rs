@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 pub const MAX_HULL_BLOCKS: usize = 2048;
 
 pub const ID_HELM: &str = "skycraft:ship_helm";
+pub const ID_PILOT_SEAT: &str = "skycraft:pilot_seat";
+pub const ENTITY_SEAT: &str = "skycraft:seat";
 pub const ID_ANCHOR: &str = "skycraft:ship_anchor";
 pub const ID_BALLOON: &str = "skycraft:balloon_envelope";
 pub const ID_PROPELLER: &str = "skycraft:ship_propeller";
@@ -99,11 +101,117 @@ pub enum FacingKind {
 /// Returns the orientation family of any directional Skycraft block, or `None` if non-directional.
 pub fn directional_block_kind(block_id: &str) -> Option<FacingKind> {
     match block_id {
-        ID_HELM | ID_BOILER => Some(FacingKind::Horizontal),
+        ID_HELM | ID_PILOT_SEAT | ID_BOILER => Some(FacingKind::Horizontal),
         ID_PROPELLER | ID_THRUSTER | ID_ION_THRUSTER | ID_PLASMA_THRUSTER => {
             Some(FacingKind::SixWay)
         }
         _ => None,
+    }
+}
+
+/// Computes horizontal `facing` in the direction the placing player is looking
+/// (ideal for seats/chairs placed behind a Ship Helm so the chair faces straight into the Helm).
+pub fn facing_away_from_yaw(yaw_deg: f32) -> &'static str {
+    if !yaw_deg.is_finite() {
+        return "north";
+    }
+    let norm = yaw_deg.rem_euclid(360.0);
+    match ((norm + 45.0) / 90.0).floor() as i32 % 4 {
+        0 => "south",
+        1 => "west",
+        2 => "north",
+        _ => "east",
+    }
+}
+
+/// Converts a cardinal `facing` string into Minecraft yaw degrees (`south=0, west=90, north=180, east=270`).
+pub fn facing_to_yaw_deg(facing: &str) -> f32 {
+    match facing {
+        "south" => 0.0,
+        "west" => 90.0,
+        "north" => 180.0,
+        "east" => 270.0,
+        _ => 180.0,
+    }
+}
+
+/// Returns the `(dx, dz)` unit block offset in the direction of a cardinal `facing`.
+pub fn facing_to_offset_xz(facing: &str) -> [i32; 2] {
+    match facing {
+        "north" => [0, -1],
+        "east" => [1, 0],
+        "south" => [0, 1],
+        "west" => [-1, 0],
+        _ => [0, -1],
+    }
+}
+
+/// Returns the opposite cardinal `facing` string.
+pub fn opposite_facing(facing: &str) -> &'static str {
+    match facing {
+        "north" => "south",
+        "east" => "west",
+        "south" => "north",
+        "west" => "east",
+        _ => "south",
+    }
+}
+
+/// Cushion sitting Y height inside a `skycraft:pilot_seat` block (matches 7.9px plush cushion top).
+pub const PILOT_SEAT_LOCAL_Y: f64 = 0.52;
+
+/// Picks the best ship-local `(pos, yaw_deg)` seat spot for the ship's pilot:
+/// 1. Nearest `skycraft:pilot_seat` block within 5 blocks of the Ship Helm (`[0, 0, 0]`).
+/// 2. Otherwise an automatic invisible seat 1 block in front of the Helm's console face
+///    (facing back into the holographic visor), falling back to above the Helm if blocked.
+pub fn find_pilot_seat_local(blocks: &[VesselBlock]) -> ([f64; 3], f32) {
+    let best_chair = blocks
+        .iter()
+        .filter(|b| b.block_id == ID_PILOT_SEAT)
+        .filter_map(|b| {
+            let d2 = b.local[0] * b.local[0] + b.local[1] * b.local[1] + b.local[2] * b.local[2];
+            (d2 <= 25).then_some((d2, b))
+        })
+        .min_by_key(|(d2, _)| *d2)
+        .map(|(_, b)| b);
+
+    if let Some(chair) = best_chair {
+        let facing = chair
+            .properties
+            .get("facing")
+            .map(String::as_str)
+            .unwrap_or("north");
+        return (
+            [
+                f64::from(chair.local[0]) + 0.5,
+                f64::from(chair.local[1]) + PILOT_SEAT_LOCAL_Y,
+                f64::from(chair.local[2]) + 0.5,
+            ],
+            facing_to_yaw_deg(facing),
+        );
+    }
+
+    // Automatic invisible seat right in front of the Ship Helm console face.
+    let helm_facing = blocks
+        .iter()
+        .find(|b| b.local == [0, 0, 0] && b.block_id == ID_HELM)
+        .and_then(|b| b.properties.get("facing").map(String::as_str))
+        .unwrap_or("north");
+    let off = facing_to_offset_xz(helm_facing);
+    let stand_cell = [off[0], 0, off[1]];
+    let blocked = blocks.iter().any(|b| b.local == stand_cell);
+    let yaw = facing_to_yaw_deg(opposite_facing(helm_facing));
+    if !blocked {
+        (
+            [
+                f64::from(stand_cell[0]) + 0.5,
+                PILOT_SEAT_LOCAL_Y,
+                f64::from(stand_cell[2]) + 0.5,
+            ],
+            yaw,
+        )
+    } else {
+        ([0.5, 1.15, 0.5], yaw)
     }
 }
 
@@ -296,6 +404,7 @@ impl BlockRole {
             ID_GYRO => Self::Gyro,
             ID_BOILER => Self::Boiler,
             ID_BALLAST => Self::Ballast,
+            ID_PILOT_SEAT => Self::Seat,
             id if id.contains("seat") || id.ends_with("_stairs") && id.contains("chair") => {
                 Self::Seat
             }

@@ -3,6 +3,7 @@
   "icon": "skycraft:ship_helm",
   "items": [
     "skycraft:ship_helm",
+    "skycraft:pilot_seat",
     "skycraft:balloon_envelope",
     "skycraft:ship_propeller",
     "skycraft:aether_thruster",

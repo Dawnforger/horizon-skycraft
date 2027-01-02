@@ -18,6 +18,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from models.helm import build_ship_helm_model, generate_helm_textures
+from models.seat import build_pilot_seat_model, generate_pilot_seat_textures
 from models.thrusters import THRUSTER_BUILDERS, generate_thruster_textures
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -587,8 +588,12 @@ def main() -> None:
     for rel, pix in textures_16.items():
         write_png(ASSETS / "textures" / f"{rel}.png", 16, pix)
 
-    # 1b. High-craft 32x32/64x64 Model Studio textures (thrusters + holographic ship helm)
-    studio_textures = {**generate_thruster_textures(), **generate_helm_textures()}
+    # 1b. High-craft 32x32/64x64 Model Studio textures (thrusters + ship helm + pilot seat)
+    studio_textures = {
+        **generate_thruster_textures(),
+        **generate_helm_textures(),
+        **generate_pilot_seat_textures(),
+    }
     for rel, (size, pix) in studio_textures.items():
         write_png(ASSETS / "textures" / f"{rel}.png", size, pix)
 
@@ -596,6 +601,7 @@ def main() -> None:
 
     # 2. Block models, blockstates, and MC 26.4.1 items/*.json pointers
     emit_block_custom_horizontal("ship_helm", build_ship_helm_model())
+    emit_block_custom_horizontal("pilot_seat", build_pilot_seat_model())
     emit_block_cube_all("balloon_envelope", "balloon_envelope")
     emit_block_6way("ship_propeller", "ship_propeller_front", "ship_propeller_side")
     for tname, builder in THRUSTER_BUILDERS.items():
@@ -654,6 +660,7 @@ def main() -> None:
         ASSETS / "lang" / "en_us.json",
         {
             "block.skycraft.ship_helm": "Ship Helm",
+            "block.skycraft.pilot_seat": "Pilot Seat",
             "block.skycraft.ship_anchor": "Ship Anchor",
             "block.skycraft.balloon_envelope": "Balloon Envelope",
             "block.skycraft.ship_propeller": "Ship Propeller",
@@ -675,6 +682,7 @@ def main() -> None:
     # 5. Loot tables (all 7 player-facing blocks)
     for b in [
         "ship_helm",
+        "pilot_seat",
         "balloon_envelope",
         "ship_propeller",
         "aether_thruster",
@@ -694,6 +702,16 @@ def main() -> None:
         ["GCG", "PBP", "PCP"],
         {"G": "minecraft:gold_ingot", "C": "minecraft:compass", "P": "minecraft:oak_planks", "B": "minecraft:copper_ingot"},
         "skycraft:ship_helm",
+    )
+    emit_shaped(
+        "pilot_seat",
+        [" L ", "ILI", "RIR"],
+        {
+            "L": "minecraft:leather",
+            "I": "minecraft:iron_ingot",
+            "R": "minecraft:red_wool",
+        },
+        "skycraft:pilot_seat",
     )
     emit_shaped(
         "balloon_envelope",
@@ -825,6 +843,7 @@ def main() -> None:
             "replace": False,
             "values": [
                 "skycraft:ship_helm",
+                "skycraft:pilot_seat",
                 "skycraft:ship_propeller",
                 "skycraft:mooring_post",
             ],
@@ -845,6 +864,16 @@ def main() -> None:
             "template": "minecraft:iron_block",
             "item": True,
             "properties": {"hardness": 2.5, "explosion_resistance": 6.0, "sounds": "minecraft:iron_block", "requires_tool": False, "light": 8, "occludes": False},
+            "state_properties": {"facing": cardinal},
+            "default_state": {"facing": "north"},
+        },
+    )
+    write_json(
+        hblock / "pilot_seat.json",
+        {
+            "template": "minecraft:oak_planks",
+            "item": True,
+            "properties": {"hardness": 2.0, "explosion_resistance": 5.0, "sounds": "minecraft:white_wool", "requires_tool": False, "light": 3, "occludes": False},
             "state_properties": {"facing": cardinal},
             "default_state": {"facing": "north"},
         },
@@ -971,6 +1000,7 @@ def main() -> None:
             "icon": "skycraft:ship_helm",
             "items": [
                 "skycraft:ship_helm",
+                "skycraft:pilot_seat",
                 "skycraft:balloon_envelope",
                 "skycraft:ship_propeller",
                 "skycraft:aether_thruster",
@@ -987,7 +1017,7 @@ def main() -> None:
         },
     )
 
-    print(f"OK: generated {len(all_texture_keys)} textures, 13 blocks, 2 items, 13 recipes, 11 loot tables, Horizon declarations")
+    print(f"OK: generated {len(all_texture_keys)} textures, 14 blocks, 2 items, 14 recipes, 12 loot tables, Horizon declarations")
 
 
 if __name__ == "__main__":

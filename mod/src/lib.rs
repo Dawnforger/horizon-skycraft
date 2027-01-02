@@ -13,6 +13,7 @@ mod helm_ui;
 mod keybinds;
 mod pilot;
 mod render;
+mod seats;
 mod signal;
 mod sim;
 mod solid;
@@ -21,8 +22,9 @@ mod world_store;
 
 use game::{HelmAction, HelmSnapshot, MOD_ID, lock};
 use mod_api::{
-    CameraDistanceEvent, ClientHost, ClientTickPostEvent, Command, ENERGY, Flow, Hand, Hooks,
-    HostSide, IPayloadContext, IPayloadHandler, InputKeyEvent, InteractionAttempt, InteractionKey,
+    CameraDistanceEvent, ClientHost, ClientTickPostEvent, Command, ENERGY, EntityMountEvent, Flow,
+    GeneralEntityCategory, GeneralSavePolicy, Hand, Hooks, HostSide, IPayloadContext,
+    IPayloadHandler, InputKeyEvent, InteractionAttempt, InteractionKey,
     InteractionKeyMappingTriggeredEvent, InteractionResult, LevelTickPostEvent,
     LocalPlayerMovedEvent, MovementInputV2Event, PayloadBytes, PayloadHandleError,
     PlayerTickPostEvent, PlayerTickPreEvent, RegisterCommandsEvent, Registrar, RegistrationContext,
@@ -145,16 +147,25 @@ impl IPayloadHandler for HelmActionServer {
                 let Some(level) = player.level(host) else {
                     return Ok(());
                 };
-                {
+                let now_piloting = {
                     let mut map = lock(&self.0.vessels);
                     if let Some(v) = map.get_mut(&ship_id) {
                         if v.pilot_uuid == Some(player_id) {
                             v.pilot_uuid = None;
                             v.input = Default::default();
+                            false
                         } else {
                             v.pilot_uuid = Some(player_id);
+                            true
                         }
+                    } else {
+                        false
                     }
+                };
+                if now_piloting {
+                    let _ = seats::seat_pilot_on_vessel(&self.0, host, player_id, &ship_id);
+                } else {
+                    seats::unseat_player(&self.0, host, player_id);
                 }
                 let snap = blocks::snapshot_for_helm(&self.0, host, level, [0; 3], Some(&ship_id));
                 blocks::send_helm_snapshot(host, player_id, &snap);
@@ -398,9 +409,26 @@ impl Hooks for SkycraftMod {
             }
         });
 
+        // Invisible smooth-interpolated seat entity for Pilot Seats & flying ships.
+        let _ = r.declare_general_entity(
+            "seat",
+            GeneralEntityCategory::Misc,
+            0.25,
+            0.0,
+            GeneralSavePolicy::NoSave,
+            false,
+            16,
+            1,
+            0,
+            &[],
+        );
+
         // Interactive & directional blocks.
         let helm_key = r.block_key(sim::vessel::ID_HELM);
         r.block_part(helm_key, blocks::ShipHelmPart(s.clone()));
+
+        let seat_key = r.block_key(sim::vessel::ID_PILOT_SEAT);
+        r.block_part(seat_key, blocks::PilotSeatPart(s.clone()));
 
         let propeller_key = r.block_key(sim::vessel::ID_PROPELLER);
         r.block_part(propeller_key, blocks::ShipPropellerPart);
@@ -473,9 +501,18 @@ impl Hooks for SkycraftMod {
             }
             self.state.flush_dirty();
             self.state.save_docked_state();
+            seats::cleanup_empty_seats(&self.state, server);
             signal::tick_active_pulses(&self.state, server, event.level);
             solid::server_level_tick(&self.state, server, event.level);
         }
+    }
+
+    fn entity_mount(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut EntityMountEvent<'_>,
+    ) -> Flow {
+        seats::on_entity_mount(&self.state, host, event)
     }
 
     fn right_click_block(&self, host: HostSide, event: &mut RightClickBlockEvent<'_>) -> Flow {
@@ -604,6 +641,7 @@ impl Hooks for SkycraftMod {
         if matches!(
             block_id.as_str(),
             sim::vessel::ID_HELM
+                | sim::vessel::ID_PILOT_SEAT
                 | sim::vessel::ID_BOILER
                 | sim::vessel::ID_CAPACITOR
                 | sim::vessel::ID_THRUSTER

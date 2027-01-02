@@ -1,0 +1,1641 @@
+{
+  "credit": "Horizon Skycraft Model Studio (Blockbench-compatible)",
+  "ambientocclusion": true,
+  "textures": {
+    "particle": "skycraft:block/pilot_seat_leather",
+    "carpet": "skycraft:block/pilot_seat_carpet",
+    "pedestal": "skycraft:block/pilot_seat_pedestal",
+    "leather": "skycraft:block/pilot_seat_leather",
+    "backrest": "skycraft:block/pilot_seat_backrest",
+    "cushion": "skycraft:block/pilot_seat_cushion",
+    "armrest": "skycraft:block/pilot_seat_armrest"
+  },
+  "elements": [
+    {
+      "name": "deck_carpet_plate",
+      "from": [
+        1.8,
+        0.0,
+        2.2
+      ],
+      "to": [
+        14.2,
+        0.75,
+        13.8
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            1.8,
+            15.25,
+            14.2,
+            16.0
+          ],
+          "texture": "#carpet"
+        },
+        "east": {
+          "uv": [
+            2.2,
+            15.25,
+            13.8,
+            16.0
+          ],
+          "texture": "#carpet"
+        },
+        "south": {
+          "uv": [
+            1.8,
+            15.25,
+            14.2,
+            16.0
+          ],
+          "texture": "#carpet"
+        },
+        "west": {
+          "uv": [
+            2.2,
+            15.25,
+            13.8,
+            16.0
+          ],
+          "texture": "#carpet"
+        },
+        "up": {
+          "uv": [
+            1.8,
+            2.2,
+            14.2,
+            13.8
+          ],
+          "texture": "#carpet"
+        },
+        "down": {
+          "uv": [
+            1.8,
+            2.2,
+            14.2,
+            13.8
+          ],
+          "texture": "#carpet"
+        }
+      }
+    },
+    {
+      "name": "pedestal_column",
+      "from": [
+        6.2,
+        0.5,
+        6.0
+      ],
+      "to": [
+        9.8,
+        4.2,
+        9.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.0,
+            8.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#pedestal"
+        },
+        "east": {
+          "uv": [
+            0.0,
+            8.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#pedestal"
+        },
+        "south": {
+          "uv": [
+            0.0,
+            8.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#pedestal"
+        },
+        "west": {
+          "uv": [
+            0.0,
+            8.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#pedestal"
+        },
+        "up": {
+          "uv": [
+            0.0,
+            8.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#pedestal"
+        },
+        "down": {
+          "uv": [
+            0.0,
+            8.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#pedestal"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          0.6,
+          7.6
+        ],
+        "axis": "x",
+        "angle": 22.5
+      }
+    },
+    {
+      "name": "under_chassis_lower",
+      "from": [
+        3.8,
+        3.6,
+        4.2
+      ],
+      "to": [
+        12.2,
+        4.8,
+        12.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            8.0
+          ],
+          "texture": "#pedestal"
+        },
+        "east": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            8.0
+          ],
+          "texture": "#pedestal"
+        },
+        "south": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            8.0
+          ],
+          "texture": "#pedestal"
+        },
+        "west": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            8.0
+          ],
+          "texture": "#pedestal"
+        },
+        "up": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            8.0
+          ],
+          "texture": "#pedestal"
+        },
+        "down": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            8.0
+          ],
+          "texture": "#pedestal"
+        }
+      }
+    },
+    {
+      "name": "under_chassis_upper",
+      "from": [
+        2.8,
+        4.7,
+        3.2
+      ],
+      "to": [
+        13.2,
+        5.8,
+        13.2
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            8.0
+          ],
+          "texture": "#pedestal"
+        },
+        "east": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            8.0
+          ],
+          "texture": "#pedestal"
+        },
+        "south": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            8.0
+          ],
+          "texture": "#pedestal"
+        },
+        "west": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            8.0
+          ],
+          "texture": "#pedestal"
+        },
+        "up": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            8.0
+          ],
+          "texture": "#pedestal"
+        },
+        "down": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            8.0
+          ],
+          "texture": "#pedestal"
+        }
+      }
+    },
+    {
+      "name": "seat_cushion_main",
+      "from": [
+        3.6,
+        5.6,
+        2.6
+      ],
+      "to": [
+        12.4,
+        7.9,
+        11.6
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.0,
+            10.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#cushion"
+        },
+        "east": {
+          "uv": [
+            4.4,
+            8.1,
+            13.4,
+            10.4
+          ],
+          "texture": "#cushion"
+        },
+        "south": {
+          "uv": [
+            3.6,
+            8.1,
+            12.4,
+            10.4
+          ],
+          "texture": "#cushion"
+        },
+        "west": {
+          "uv": [
+            2.6,
+            8.1,
+            11.6,
+            10.4
+          ],
+          "texture": "#cushion"
+        },
+        "up": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#cushion"
+        },
+        "down": {
+          "uv": [
+            3.6,
+            4.4,
+            12.4,
+            13.4
+          ],
+          "texture": "#cushion"
+        }
+      }
+    },
+    {
+      "name": "seat_knee_bolster",
+      "from": [
+        3.8,
+        5.4,
+        1.6
+      ],
+      "to": [
+        12.2,
+        7.5,
+        2.9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            3.8,
+            8.5,
+            12.2,
+            10.6
+          ],
+          "texture": "#cushion"
+        },
+        "east": {
+          "uv": [
+            13.1,
+            8.5,
+            14.4,
+            10.6
+          ],
+          "texture": "#cushion"
+        },
+        "south": {
+          "uv": [
+            3.8,
+            8.5,
+            12.2,
+            10.6
+          ],
+          "texture": "#cushion"
+        },
+        "west": {
+          "uv": [
+            1.6,
+            8.5,
+            2.9,
+            10.6
+          ],
+          "texture": "#cushion"
+        },
+        "up": {
+          "uv": [
+            3.8,
+            1.6,
+            12.2,
+            2.9
+          ],
+          "texture": "#cushion"
+        },
+        "down": {
+          "uv": [
+            3.8,
+            13.1,
+            12.2,
+            14.4
+          ],
+          "texture": "#cushion"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          6.8,
+          2.8
+        ],
+        "axis": "x",
+        "angle": 22.5
+      }
+    },
+    {
+      "name": "bolster_left",
+      "from": [
+        1.2,
+        5.5,
+        2.2
+      ],
+      "to": [
+        3.7,
+        8.8,
+        13.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            12.3,
+            7.2,
+            14.8,
+            10.5
+          ],
+          "texture": "#leather"
+        },
+        "east": {
+          "uv": [
+            2.6,
+            7.2,
+            13.8,
+            10.5
+          ],
+          "texture": "#leather"
+        },
+        "south": {
+          "uv": [
+            1.2,
+            7.2,
+            3.7,
+            10.5
+          ],
+          "texture": "#leather"
+        },
+        "west": {
+          "uv": [
+            2.2,
+            7.2,
+            13.4,
+            10.5
+          ],
+          "texture": "#leather"
+        },
+        "up": {
+          "uv": [
+            1.2,
+            2.2,
+            3.7,
+            13.4
+          ],
+          "texture": "#leather"
+        },
+        "down": {
+          "uv": [
+            1.2,
+            2.6,
+            3.7,
+            13.8
+          ],
+          "texture": "#leather"
+        }
+      }
+    },
+    {
+      "name": "bolster_right",
+      "from": [
+        12.3,
+        5.5,
+        2.2
+      ],
+      "to": [
+        14.8,
+        8.8,
+        13.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            1.2,
+            7.2,
+            3.7,
+            10.5
+          ],
+          "texture": "#leather"
+        },
+        "east": {
+          "uv": [
+            2.6,
+            7.2,
+            13.8,
+            10.5
+          ],
+          "texture": "#leather"
+        },
+        "south": {
+          "uv": [
+            12.3,
+            7.2,
+            14.8,
+            10.5
+          ],
+          "texture": "#leather"
+        },
+        "west": {
+          "uv": [
+            2.2,
+            7.2,
+            13.4,
+            10.5
+          ],
+          "texture": "#leather"
+        },
+        "up": {
+          "uv": [
+            12.3,
+            2.2,
+            14.8,
+            13.4
+          ],
+          "texture": "#leather"
+        },
+        "down": {
+          "uv": [
+            12.3,
+            2.6,
+            14.8,
+            13.8
+          ],
+          "texture": "#leather"
+        }
+      }
+    },
+    {
+      "name": "bucket_rear_lower",
+      "from": [
+        2.0,
+        5.5,
+        11.6
+      ],
+      "to": [
+        14.0,
+        9.2,
+        13.8
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            2.0,
+            6.8,
+            14.0,
+            10.5
+          ],
+          "texture": "#leather"
+        },
+        "east": {
+          "uv": [
+            2.2,
+            6.8,
+            4.4,
+            10.5
+          ],
+          "texture": "#leather"
+        },
+        "south": {
+          "uv": [
+            2.0,
+            6.8,
+            14.0,
+            10.5
+          ],
+          "texture": "#leather"
+        },
+        "west": {
+          "uv": [
+            11.6,
+            6.8,
+            13.8,
+            10.5
+          ],
+          "texture": "#leather"
+        },
+        "up": {
+          "uv": [
+            2.0,
+            11.6,
+            14.0,
+            13.8
+          ],
+          "texture": "#leather"
+        },
+        "down": {
+          "uv": [
+            2.0,
+            2.2,
+            14.0,
+            4.4
+          ],
+          "texture": "#leather"
+        }
+      }
+    },
+    {
+      "name": "side_wing_left",
+      "from": [
+        1.5,
+        8.0,
+        9.8
+      ],
+      "to": [
+        3.6,
+        15.0,
+        13.6
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            12.4,
+            1.0,
+            14.5,
+            8.0
+          ],
+          "texture": "#leather"
+        },
+        "east": {
+          "uv": [
+            2.4,
+            1.0,
+            6.2,
+            8.0
+          ],
+          "texture": "#leather"
+        },
+        "south": {
+          "uv": [
+            1.5,
+            1.0,
+            3.6,
+            8.0
+          ],
+          "texture": "#leather"
+        },
+        "west": {
+          "uv": [
+            9.8,
+            1.0,
+            13.6,
+            8.0
+          ],
+          "texture": "#leather"
+        },
+        "up": {
+          "uv": [
+            1.5,
+            9.8,
+            3.6,
+            13.6
+          ],
+          "texture": "#leather"
+        },
+        "down": {
+          "uv": [
+            1.5,
+            2.4,
+            3.6,
+            6.2
+          ],
+          "texture": "#leather"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          8.0,
+          12.0
+        ],
+        "axis": "x",
+        "angle": 22.5
+      }
+    },
+    {
+      "name": "side_wing_right",
+      "from": [
+        12.4,
+        8.0,
+        9.8
+      ],
+      "to": [
+        14.5,
+        15.0,
+        13.6
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            1.5,
+            1.0,
+            3.6,
+            8.0
+          ],
+          "texture": "#leather"
+        },
+        "east": {
+          "uv": [
+            2.4,
+            1.0,
+            6.2,
+            8.0
+          ],
+          "texture": "#leather"
+        },
+        "south": {
+          "uv": [
+            12.4,
+            1.0,
+            14.5,
+            8.0
+          ],
+          "texture": "#leather"
+        },
+        "west": {
+          "uv": [
+            9.8,
+            1.0,
+            13.6,
+            8.0
+          ],
+          "texture": "#leather"
+        },
+        "up": {
+          "uv": [
+            12.4,
+            9.8,
+            14.5,
+            13.6
+          ],
+          "texture": "#leather"
+        },
+        "down": {
+          "uv": [
+            12.4,
+            2.4,
+            14.5,
+            6.2
+          ],
+          "texture": "#leather"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          8.0,
+          12.0
+        ],
+        "axis": "x",
+        "angle": 22.5
+      }
+    },
+    {
+      "name": "backrest_shell",
+      "from": [
+        2.8,
+        7.8,
+        11.8
+      ],
+      "to": [
+        13.2,
+        17.8,
+        13.9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            2.8,
+            0.0,
+            13.2,
+            8.2
+          ],
+          "texture": "#leather"
+        },
+        "east": {
+          "uv": [
+            2.1,
+            0.0,
+            4.2,
+            8.2
+          ],
+          "texture": "#leather"
+        },
+        "south": {
+          "uv": [
+            2.8,
+            0.0,
+            13.2,
+            8.2
+          ],
+          "texture": "#leather"
+        },
+        "west": {
+          "uv": [
+            11.8,
+            0.0,
+            13.9,
+            8.2
+          ],
+          "texture": "#leather"
+        },
+        "up": {
+          "uv": [
+            2.8,
+            11.8,
+            13.2,
+            13.9
+          ],
+          "texture": "#leather"
+        },
+        "down": {
+          "uv": [
+            2.8,
+            2.1,
+            13.2,
+            4.2
+          ],
+          "texture": "#leather"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          8.0,
+          12.0
+        ],
+        "axis": "x",
+        "angle": 22.5
+      }
+    },
+    {
+      "name": "backrest_cushion",
+      "from": [
+        3.6,
+        7.9,
+        10.7
+      ],
+      "to": [
+        12.4,
+        17.5,
+        11.9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#backrest"
+        },
+        "east": {
+          "uv": [
+            0.0,
+            0.0,
+            4.0,
+            16.0
+          ],
+          "texture": "#leather"
+        },
+        "south": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#leather"
+        },
+        "west": {
+          "uv": [
+            0.0,
+            0.0,
+            4.0,
+            16.0
+          ],
+          "texture": "#leather"
+        },
+        "up": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            4.0
+          ],
+          "texture": "#leather"
+        },
+        "down": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            4.0
+          ],
+          "texture": "#leather"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          8.0,
+          12.0
+        ],
+        "axis": "x",
+        "angle": 22.5
+      }
+    },
+    {
+      "name": "headrest_main",
+      "from": [
+        4.2,
+        17.6,
+        10.9
+      ],
+      "to": [
+        11.8,
+        21.0,
+        13.8
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4.2,
+            0.0,
+            11.8,
+            0.0
+          ],
+          "texture": "#leather"
+        },
+        "east": {
+          "uv": [
+            2.2,
+            0.0,
+            5.1,
+            0.0
+          ],
+          "texture": "#leather"
+        },
+        "south": {
+          "uv": [
+            4.2,
+            0.0,
+            11.8,
+            0.0
+          ],
+          "texture": "#leather"
+        },
+        "west": {
+          "uv": [
+            10.9,
+            0.0,
+            13.8,
+            0.0
+          ],
+          "texture": "#leather"
+        },
+        "up": {
+          "uv": [
+            4.2,
+            10.9,
+            11.8,
+            13.8
+          ],
+          "texture": "#leather"
+        },
+        "down": {
+          "uv": [
+            4.2,
+            2.2,
+            11.8,
+            5.1
+          ],
+          "texture": "#leather"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          8.0,
+          12.0
+        ],
+        "axis": "x",
+        "angle": 22.5
+      }
+    },
+    {
+      "name": "headrest_crown",
+      "from": [
+        4.8,
+        20.8,
+        11.3
+      ],
+      "to": [
+        11.2,
+        21.6,
+        13.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4.8,
+            0.0,
+            11.2,
+            0.0
+          ],
+          "texture": "#leather"
+        },
+        "east": {
+          "uv": [
+            2.6,
+            0.0,
+            4.7,
+            0.0
+          ],
+          "texture": "#leather"
+        },
+        "south": {
+          "uv": [
+            4.8,
+            0.0,
+            11.2,
+            0.0
+          ],
+          "texture": "#leather"
+        },
+        "west": {
+          "uv": [
+            11.3,
+            0.0,
+            13.4,
+            0.0
+          ],
+          "texture": "#leather"
+        },
+        "up": {
+          "uv": [
+            4.8,
+            11.3,
+            11.2,
+            13.4
+          ],
+          "texture": "#leather"
+        },
+        "down": {
+          "uv": [
+            4.8,
+            2.6,
+            11.2,
+            4.7
+          ],
+          "texture": "#leather"
+        }
+      },
+      "rotation": {
+        "origin": [
+          8.0,
+          8.0,
+          12.0
+        ],
+        "axis": "x",
+        "angle": 22.5
+      }
+    },
+    {
+      "name": "arm_strut_left",
+      "from": [
+        1.1,
+        8.4,
+        9.6
+      ],
+      "to": [
+        3.2,
+        10.6,
+        12.6
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "east": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "south": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "west": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "up": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "down": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        }
+      }
+    },
+    {
+      "name": "arm_strut_right",
+      "from": [
+        12.8,
+        8.4,
+        9.6
+      ],
+      "to": [
+        14.9,
+        10.6,
+        12.6
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "east": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "south": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "west": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "up": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "down": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        }
+      }
+    },
+    {
+      "name": "arm_deck_left",
+      "from": [
+        0.6,
+        10.2,
+        5.2
+      ],
+      "to": [
+        3.5,
+        11.9,
+        12.8
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "east": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "south": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "west": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "up": {
+          "uv": [
+            8.0,
+            8.0,
+            16.0,
+            15.5
+          ],
+          "texture": "#armrest"
+        },
+        "down": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        }
+      }
+    },
+    {
+      "name": "arm_deck_right",
+      "from": [
+        12.5,
+        10.2,
+        5.2
+      ],
+      "to": [
+        15.4,
+        11.9,
+        12.8
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "east": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "south": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "west": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "up": {
+          "uv": [
+            8.0,
+            8.0,
+            16.0,
+            15.5
+          ],
+          "texture": "#armrest"
+        },
+        "down": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        }
+      }
+    },
+    {
+      "name": "arm_pod_left",
+      "from": [
+        0.4,
+        10.0,
+        1.1
+      ],
+      "to": [
+        3.6,
+        12.1,
+        5.8
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            8.0,
+            0.5,
+            16.0,
+            8.0
+          ],
+          "texture": "#armrest"
+        },
+        "east": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "south": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "west": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "up": {
+          "uv": [
+            8.0,
+            8.0,
+            16.0,
+            15.5
+          ],
+          "texture": "#armrest"
+        },
+        "down": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        }
+      },
+      "rotation": {
+        "origin": [
+          2.0,
+          10.8,
+          5.4
+        ],
+        "axis": "x",
+        "angle": 22.5
+      }
+    },
+    {
+      "name": "arm_pod_right",
+      "from": [
+        12.4,
+        10.0,
+        1.1
+      ],
+      "to": [
+        15.6,
+        12.1,
+        5.8
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            8.0,
+            0.5,
+            16.0,
+            8.0
+          ],
+          "texture": "#armrest"
+        },
+        "east": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "south": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "west": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        },
+        "up": {
+          "uv": [
+            8.0,
+            8.0,
+            16.0,
+            15.5
+          ],
+          "texture": "#armrest"
+        },
+        "down": {
+          "uv": [
+            0.0,
+            0.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#armrest"
+        }
+      },
+      "rotation": {
+        "origin": [
+          14.0,
+          10.8,
+          5.4
+        ],
+        "axis": "x",
+        "angle": 22.5
+      }
+    }
+  ],
+  "display": {
+    "gui": {
+      "rotation": [
+        26,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        -1.5,
+        0
+      ],
+      "scale": [
+        0.58,
+        0.58,
+        0.58
+      ]
+    },
+    "ground": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        180,
+        0
+      ],
+      "translation": [
+        0,
+        -1.5,
+        0
+      ],
+      "scale": [
+        0.55,
+        0.55,
+        0.55
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        65,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.0,
+        0
+      ],
+      "scale": [
+        0.36,
+        0.36,
+        0.36
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        135,
+        0
+      ],
+      "translation": [
+        0,
+        0.5,
+        0
+      ],
+      "scale": [
+        0.38,
+        0.38,
+        0.38
+      ]
+    }
+  }
+}

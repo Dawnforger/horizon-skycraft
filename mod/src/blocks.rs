@@ -5,8 +5,8 @@ use crate::render;
 use crate::sim::persistence::VesselRecord;
 use crate::sim::physics::{self, FlightState, PilotInput, VesselPose};
 use crate::sim::vessel::{
-    self, CAPACITOR_FE, ID_ANCHOR, ID_CAPACITOR, ID_HELM, ID_ION_THRUSTER, ID_PLASMA_THRUSTER,
-    ID_PROPELLER, SampledBlock, THRUSTER_FE, VesselStats, assemble_hull,
+    self, CAPACITOR_FE, ID_ANCHOR, ID_CAPACITOR, ID_HELM, ID_ION_THRUSTER, ID_PILOT_SEAT,
+    ID_PLASMA_THRUSTER, ID_PROPELLER, SampledBlock, THRUSTER_FE, VesselStats, assemble_hull,
 };
 use crate::world_store::SkycraftState;
 use mod_api::{
@@ -60,6 +60,7 @@ pub fn direction_to_facing(dir: Direction) -> &'static str {
 fn friendly_block_name(block_id: &str) -> &'static str {
     match block_id {
         ID_HELM => "Ship Helm",
+        ID_PILOT_SEAT => "Pilot Seat",
         ID_BOILER => "Steam Boiler",
         ID_PROPELLER => "Ship Propeller",
         ID_THRUSTER => "Aether Thruster",
@@ -199,6 +200,43 @@ impl BlockPart for ShipPropellerPart {
         event: &mut StateForPlacementEvent,
     ) -> Option<Option<BlockState>> {
         six_way_placement_state(level, event)
+    }
+}
+
+/// BlockPart attached to `skycraft:pilot_seat`: faces in the captain's look direction on placement
+/// (so placing it behind a Ship Helm aims it right at the holo-screen) and seats players on right-click.
+pub struct PilotSeatPart(pub Arc<SkycraftState>);
+
+#[mod_api::horizon_part]
+impl BlockPart for PilotSeatPart {
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut StateForPlacementEvent,
+    ) -> Option<Option<BlockState>> {
+        let facing = vessel::facing_away_from_yaw(event.context.yaw);
+        Some(Some(level.state_with_property(event.state, "facing", facing)?))
+    }
+
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let player_id = event.click.player;
+        let pos = event.click.pos;
+        let player = host.player(player_id)?;
+        let level = player.level(host)?;
+        let facing = level
+            .block_state(host, pos)
+            .and_then(|st| host.block_state_string(st))
+            .map(|raw| {
+                let (_, props) = parse_state_string(&raw);
+                props.get("facing").cloned().unwrap_or_else(|| "north".to_owned())
+            })
+            .unwrap_or_else(|| "north".to_owned());
+        let _ = crate::seats::seat_player_on_docked_chair(&self.0, host, player_id, pos, &facing);
+        Some(InteractionResult::Success)
     }
 }
 
@@ -588,6 +626,9 @@ impl BlockEntityPart for ShipAnchorPart {
             }
         }
 
+        // Keep all seated captains and crew phase-locked to the ship on this exact server tick.
+        crate::seats::sync_vessel_seats(&self.0, host, &ship_id, &pose);
+
         // Broadcast compact visual/OBB/HUD sync snapshot to all connected players.
         let sync_bytes = render::encode_sync(
             &ship_id,
@@ -818,6 +859,8 @@ pub fn launch_vessel(
         record.stats.max_local,
     );
     state.insert_and_save(host, record)?;
+    // Seamlessly carry any crew sitting in docked Pilot Seats onto the newly launched ship.
+    crate::seats::migrate_docked_seats_on_launch(state, host, &ship_id, helm_pos, &captured_positions);
     // Broadcast immediately on launch so the client renders the vessel on frame 0 without flicker.
     broadcast_ship_sync(host, sync_bytes);
 
@@ -1123,6 +1166,8 @@ pub fn snap_dock_vessel(
     state.set_docked_ramp(dock_origin, ramp_rate);
     state.save_docked_state();
 
+    // Cleanly stand up any seated captains/crew onto the docked deck before removing the vessel.
+    crate::seats::unseat_all_on_vessel(state, host, ship_id);
     state.remove_after_dock(ship_id);
     // Tell clients to drop the flying vessel mesh immediately.
     let drop_msg = format!("{ship_id}|DOCKED\n").into_bytes();
@@ -1144,7 +1189,7 @@ pub fn interact_onboard_block(
     let Some(level) = player.level(host) else {
         return;
     };
-    let block_id = {
+    let (block_id, block_facing, is_helm_chair, has_pilot) = {
         let map = lock(&state.vessels);
         let Some(v) = map.get(ship_id) else {
             return;
@@ -1152,12 +1197,49 @@ pub fn interact_onboard_block(
         let Some(blk) = v.record.blocks.iter().find(|b| b.local == local_pos) else {
             return;
         };
-        blk.block_id.clone()
+        let facing = blk
+            .properties
+            .get("facing")
+            .cloned()
+            .unwrap_or_else(|| "north".to_owned());
+        let d2 = local_pos[0] * local_pos[0] + local_pos[1] * local_pos[1] + local_pos[2] * local_pos[2];
+        (
+            blk.block_id.clone(),
+            facing,
+            blk.block_id == ID_PILOT_SEAT && d2 <= 25,
+            v.pilot_uuid.is_some(),
+        )
     };
 
     if block_id == ID_HELM {
         let snap = snapshot_for_helm(state, host, level, [0; 3], Some(ship_id));
         send_helm_snapshot(host, player_id, &snap);
+        return;
+    }
+
+    if block_id == ID_PILOT_SEAT {
+        // Right-clicking the bridge Captain's Chair while unpiloted seats you AND takes the Helm!
+        // Right-clicking any secondary crew chair (or while someone else pilots) seats you as crew.
+        if is_helm_chair && !has_pilot {
+            {
+                let mut map = lock(&state.vessels);
+                if let Some(v) = map.get_mut(ship_id) {
+                    v.pilot_uuid = Some(player_id);
+                }
+            }
+            let _ = crate::seats::seat_pilot_on_vessel(state, host, player_id, ship_id);
+            let snap = snapshot_for_helm(state, host, level, [0; 3], Some(ship_id));
+            send_helm_snapshot(host, player_id, &snap);
+        } else {
+            let _ = crate::seats::seat_passenger_on_vessel(
+                state,
+                host,
+                player_id,
+                ship_id,
+                local_pos,
+                &block_facing,
+            );
+        }
         return;
     }
 

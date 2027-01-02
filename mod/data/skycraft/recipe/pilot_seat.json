@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " L ",
+    "ILI",
+    "RIR"
+  ],
+  "key": {
+    "L": "minecraft:leather",
+    "I": "minecraft:iron_ingot",
+    "R": "minecraft:red_wool"
+  },
+  "result": {
+    "id": "skycraft:pilot_seat",
+    "count": 1
+  }
+}

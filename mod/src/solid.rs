@@ -52,18 +52,19 @@ pub fn server_level_tick(state: &SkycraftState, host: &mut dyn ServerHost, level
         return;
     };
 
-    // Never teleport players from the server tick: players ride smoothly via client-side
-    // `local_player_moved` + `PlayerRef::hold_up`. Calling `teleport_to` on a ServerPlayer
-    // sends 20 Hz forced-position packets that cause severe camera/movement rubber-banding.
-    let player_entity_ids: BTreeSet<u32> = host
+    // Never teleport players or managed `skycraft:seat` entities from the server OBB pass:
+    // players ride via `skycraft:seat` / client `local_player_moved`, and seats are positioned
+    // directly by `seats::sync_vessel_seats`.
+    let mut skip_entity_ids: BTreeSet<u32> = host
         .players()
         .server_players()
         .into_iter()
         .map(|p| p.entity().id())
         .collect();
+    skip_entity_ids.extend(lock(&state.seat_bindings).keys().copied());
 
     for entity in entities {
-        if player_entity_ids.contains(&entity.id()) {
+        if skip_entity_ids.contains(&entity.id()) {
             continue;
         }
         let Some(pos) = entity.position(host) else {
@@ -117,57 +118,65 @@ pub fn client_local_player_moved(host: &mut dyn ClientHost) {
     };
     let vel = player.entity().velocity(host).unwrap_or([0.0; 3]);
 
-    // 1. Active pilot lock: keep the captain phase-locked to their Helm spot and rotate the
-    //    camera smoothly alongside the ship's yaw so they never chase visual alignment.
+    // 1. Active pilot lock: keep the captain phase-locked to their Helm/Pilot Seat and rotate
+    //    the camera smoothly alongside the ship's yaw so they never chase visual alignment.
+    let riding_vehicle = player.entity().vehicle(host).is_some();
     if let Some(active_id) = pilot::active_ship()
         && let Some(v) = vessels.iter().find(|v| v.id == active_id)
     {
-        let local_offset = match pilot::pilot_local_offset() {
-            Some(off) => off,
-            None => {
-                let raw_local = obb::world_to_local(pos, v.render_pos, v.render_yaw);
-                let in_hull = raw_local[0] >= f64::from(v.min_local[0]) - 2.0
-                    && raw_local[0] <= f64::from(v.max_local[0]) + 3.0
-                    && raw_local[1] >= f64::from(v.min_local[1]) - 1.0
-                    && raw_local[1] <= f64::from(v.max_local[1]) + 4.0
-                    && raw_local[2] >= f64::from(v.min_local[2]) - 2.0
-                    && raw_local[2] <= f64::from(v.max_local[2]) + 3.0;
-                let chosen = if in_hull {
-                    let static_pose = VesselPose {
-                        pos: v.render_pos,
-                        prev_pos: v.render_pos,
-                        yaw_deg: v.render_yaw,
-                        prev_yaw_deg: v.render_yaw,
-                        ..v.pose
+        // When seated in our `skycraft:seat` entity, Horizon's `remote_ride()` ALREADY updated
+        // `previous_position -> player.position` BEFORE `tick_player_model()`, so skipping
+        // `move_local_player_by` guarantees 100% stutter-free ship + camera + player model lock!
+        let mut reported_pos = pos;
+        if !riding_vehicle {
+            let local_offset = match pilot::pilot_local_offset() {
+                Some(off) => off,
+                None => {
+                    let raw_local = obb::world_to_local(pos, v.render_pos, v.render_yaw);
+                    let in_hull = raw_local[0] >= f64::from(v.min_local[0]) - 2.0
+                        && raw_local[0] <= f64::from(v.max_local[0]) + 3.0
+                        && raw_local[1] >= f64::from(v.min_local[1]) - 1.0
+                        && raw_local[1] <= f64::from(v.max_local[1]) + 4.0
+                        && raw_local[2] >= f64::from(v.min_local[2]) - 2.0
+                        && raw_local[2] <= f64::from(v.max_local[2]) + 3.0;
+                    let chosen = if in_hull {
+                        let static_pose = VesselPose {
+                            pos: v.render_pos,
+                            prev_pos: v.render_pos,
+                            yaw_deg: v.render_yaw,
+                            prev_yaw_deg: v.render_yaw,
+                            ..v.pose
+                        };
+                        let res = obb::collide_entity_with_vessel(
+                            pos,
+                            [0.0; 3],
+                            0.3,
+                            1.8,
+                            0.6,
+                            &static_pose,
+                            &v.blocks,
+                        );
+                        obb::world_to_local(res.position, v.render_pos, v.render_yaw)
+                    } else {
+                        [0.5, 1.0, 0.5]
                     };
-                    let res = obb::collide_entity_with_vessel(
-                        pos,
-                        [0.0; 3],
-                        0.3,
-                        1.8,
-                        0.6,
-                        &static_pose,
-                        &v.blocks,
-                    );
-                    obb::world_to_local(res.position, v.render_pos, v.render_yaw)
-                } else {
-                    [0.5, 1.0, 0.5]
-                };
-                pilot::set_pilot_local_offset(chosen);
-                chosen
-            }
-        };
+                    pilot::set_pilot_local_offset(chosen);
+                    chosen
+                }
+            };
 
-        let target = obb::local_to_world(local_offset, v.render_pos, v.render_yaw);
-        let delta = [target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]];
-        if delta.iter().all(|c| c.is_finite() && c.abs() <= 48.0)
-            && (delta[0].abs() > 1e-4 || delta[1].abs() > 1e-4 || delta[2].abs() > 1e-4)
-        {
-            let _ = host.move_local_player_by(delta);
+            let target = obb::local_to_world(local_offset, v.render_pos, v.render_yaw);
+            let delta = [target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]];
+            if delta.iter().all(|c| c.is_finite() && c.abs() <= 48.0)
+                && (delta[0].abs() > 1e-4 || delta[1].abs() > 1e-4 || delta[2].abs() > 1e-4)
+            {
+                let _ = host.move_local_player_by(delta);
+            }
+            host.set_local_player_velocity([0.0, 0.0, 0.0]);
+            host.set_local_player_on_ground(true);
+            let _ = host.reset_local_fall_distance();
+            reported_pos = target;
         }
-        host.set_local_player_velocity([0.0, 0.0, 0.0]);
-        host.set_local_player_on_ground(true);
-        let _ = host.reset_local_fall_distance();
 
         // Smoothly rotate camera yaw by the ship's exact tick turn delta (preserving previous
         // yaw so `lerp(yRotO, yRot, partial)` turns in lockstep with the ship at full FPS).
@@ -181,8 +190,36 @@ pub fn client_local_player_moved(host: &mut dyn ClientHost) {
             pilot::set_pilot_body_yaw(cur_yaw, new_yaw);
         }
 
-        let payload = game::encode_client_motion(true, target);
+        let payload = game::encode_client_motion(true, reported_pos);
         let _ = host.send_payload_to_server(&game::client_motion_channel(), payload);
+        return;
+    }
+
+    // 1b. Seated crew passengers riding a `skycraft:seat` on a flying ship already ride smoothly
+    //     via Horizon's `remote_ride()`, so skip OBB walking displacement and just turn smoothly.
+    if riding_vehicle {
+        for v in &vessels {
+            let dx = pos[0] - v.render_pos[0];
+            let dy = pos[1] - v.render_pos[1];
+            let dz = pos[2] - v.render_pos[2];
+            let radius = ((v.max_local[0] - v.min_local[0])
+                .abs()
+                .max((v.max_local[1] - v.min_local[1]).abs())
+                .max((v.max_local[2] - v.min_local[2]).abs()) as f64)
+                + 6.0;
+            if dx * dx + dy * dy + dz * dz <= radius * radius {
+                let dyaw = physics::shortest_angle_delta_deg(v.render_prev_yaw, v.render_yaw);
+                if dyaw.abs() > 1e-4
+                    && let Some([cur_yaw, cur_pitch]) = host.local_rotation()
+                {
+                    let _ = host.set_local_rotation(cur_yaw + dyaw, cur_pitch);
+                    let _ = host.set_local_rotation_previous(cur_yaw, cur_pitch);
+                }
+                let payload = game::encode_client_motion(true, pos);
+                let _ = host.send_payload_to_server(&game::client_motion_channel(), payload);
+                return;
+            }
+        }
         return;
     }
 

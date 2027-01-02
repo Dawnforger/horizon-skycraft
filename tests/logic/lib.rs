@@ -1443,4 +1443,42 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn pilot_seat_placement_wrench_and_auto_seat_selection() {
+        // Looking North (yaw=180) places Pilot Seat facing North into the Helm ahead.
+        assert_eq!(vessel::facing_away_from_yaw(180.0), "north");
+        assert_eq!(vessel::facing_away_from_yaw(0.0), "south");
+        assert_eq!(vessel::facing_away_from_yaw(90.0), "west");
+        assert_eq!(vessel::facing_away_from_yaw(270.0), "east");
+
+        // Wrench rotates Pilot Seat 4-way horizontally.
+        assert_eq!(
+            vessel::directional_block_kind(vessel::ID_PILOT_SEAT),
+            Some(vessel::FacingKind::Horizontal)
+        );
+        assert_eq!(
+            vessel::next_wrench_facing("north", vessel::FacingKind::Horizontal, false),
+            "east"
+        );
+
+        // When a ship has a physical Pilot Seat near the Helm, pilot seats right in that chair.
+        let with_chair = vec![
+            vblk([0, 0, 0], vessel::ID_HELM, Some("south")),
+            vblk([0, 0, 1], vessel::ID_PILOT_SEAT, Some("north")),
+            vblk([3, 0, 3], vessel::ID_PILOT_SEAT, Some("east")),
+        ];
+        let (pos, yaw) = vessel::find_pilot_seat_local(&with_chair);
+        assert!((pos[0] - 0.5).abs() < 1e-6);
+        assert!((pos[1] - vessel::PILOT_SEAT_LOCAL_Y).abs() < 1e-6);
+        assert!((pos[2] - 1.5).abs() < 1e-6);
+        assert_eq!(yaw, 180.0);
+
+        // When a ship has no Pilot Seat block yet, auto-seat spawns right behind the Helm face.
+        let no_chair = vec![vblk([0, 0, 0], vessel::ID_HELM, Some("south"))];
+        let (auto_pos, auto_yaw) = vessel::find_pilot_seat_local(&no_chair);
+        assert!((auto_pos[0] - 0.5).abs() < 1e-6);
+        assert!((auto_pos[2] - 1.5).abs() < 1e-6);
+        assert_eq!(auto_yaw, 180.0);
+    }
 }

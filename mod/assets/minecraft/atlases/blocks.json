@@ -78,6 +78,30 @@
     },
     {
       "type": "minecraft:single",
+      "resource": "skycraft:block/pilot_seat_armrest"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/pilot_seat_backrest"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/pilot_seat_carpet"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/pilot_seat_cushion"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/pilot_seat_leather"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "skycraft:block/pilot_seat_pedestal"
+    },
+    {
+      "type": "minecraft:single",
       "resource": "skycraft:block/plasma_thruster_barrel"
     },
     {
