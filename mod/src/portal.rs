@@ -1,7 +1,6 @@
 //! Dimensional Rift Portal entity (`skycraft:rift_portal`), Portal Generator triggers,
 //! fly-through detection, safe airspace scanning, and cross-dimension ship + crew transfer!
 
-use crate::blocks;
 use crate::game::{self, PortalAction, PortalSnapshot, lock};
 use crate::render;
 use crate::seats;
@@ -200,12 +199,12 @@ fn broadcast_rift_payload(host: &mut dyn ServerHost, bytes: Vec<u8>) {
     }
 }
 
-/// Discovers all loaded dimensions on the server (Overworld, Nether, End, plus modded dims).
+/// Discovers all known dimensions on the server (loaded levels, datapack dimensions, plus
+/// Overworld, Nether, and End which Horizon opens lazily on first cross-dimension teleport).
 pub fn available_dimensions(host: &dyn ServerHost) -> Vec<String> {
-    let mut dims: Vec<String> = host
-        .levels()
-        .list_levels()
-        .into_iter()
+    let levels = host.levels().list_levels();
+    let mut dims: Vec<String> = levels
+        .iter()
         .filter_map(|lvl| lvl.dimension().id(host))
         .collect();
     for fallback in [
@@ -217,7 +216,33 @@ pub fn available_dimensions(host: &dyn ServerHost) -> Vec<String> {
             dims.push(fallback.to_owned());
         }
     }
+    if let Some(first_lvl) = levels.first()
+        && let Some(entries) = first_lvl.datapack_entries(host, "minecraft:dimension")
+    {
+        for id in entries {
+            if !dims.iter().any(|d| d == &id) {
+                dims.push(id);
+            }
+        }
+    }
     dims
+}
+
+/// Returns `true` if `dim` is a valid target dimension (either already loaded, vanilla
+/// Overworld/Nether/End, or declared in the world's `minecraft:dimension` datapack registry).
+/// Note: Horizon loads unvisited dimensions lazily on `EntityRef::teleport_to_level`, so
+/// `host.level(dim)` returning `None` simply means nobody has entered it yet this session!
+fn is_valid_target_dimension(host: &dyn ServerHost, dim: &str) -> bool {
+    if host.level(dim).is_some() {
+        return true;
+    }
+    if matches!(
+        dim,
+        "minecraft:overworld" | "minecraft:the_nether" | "minecraft:the_end"
+    ) {
+        return true;
+    }
+    available_dimensions(host).iter().any(|d| d == dim)
 }
 
 fn pick_default_target(current_dim: &str, available: &[String]) -> String {
@@ -484,7 +509,7 @@ pub fn trigger_onboard_portal_generator(
     if cfg.target_dimension == dim {
         return Err("Target dimension matches current dimension — pick another in Portal Generator.".to_owned());
     }
-    if host.level(&cfg.target_dimension).is_none() {
+    if !is_valid_target_dimension(host, &cfg.target_dimension) {
         return Err(format!("Destination dimension `{}` is not available.", cfg.target_dimension));
     }
     if energy_fe < PORTAL_OPEN_COST_FE {
@@ -568,7 +593,7 @@ pub fn trigger_docked_portal_generator(
     if cfg.target_dimension == dim {
         return Err("Target dimension matches current dimension.".to_owned());
     }
-    if host.level(&cfg.target_dimension).is_none() {
+    if !is_valid_target_dimension(host, &cfg.target_dimension) {
         return Err(format!("Destination dimension `{}` is unavailable.", cfg.target_dimension));
     }
     let fe = state.get_docked_energy(block_pos);
@@ -820,7 +845,7 @@ fn begin_dimension_jump(
     target_dim: &str,
     custom_xz: Option<[i32; 2]>,
 ) -> bool {
-    if host.level(target_dim).is_none() {
+    if !is_valid_target_dimension(host, target_dim) {
         return false;
     }
 
@@ -1217,8 +1242,6 @@ fn finalize_dimension_arrival(
     let final_pose = VesselPose::at_block(safe_anchor, arr.preserve_yaw);
     if let Some(pu) = arr.pilot_uuid {
         let _ = seats::seat_pilot_on_vessel(state, host, pu, &arr.ship_id);
-        let snap = blocks::snapshot_for_helm(state, host, dest_level, [0; 3], Some(&arr.ship_id));
-        blocks::send_helm_snapshot(host, pu, &snap);
         if let Some(p) = host.player(pu) {
             let _ = p.tell(
                 host,

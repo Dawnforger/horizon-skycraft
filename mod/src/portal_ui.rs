@@ -231,6 +231,12 @@ pub fn render(draw: &mut dyn DrawContext, screen: &ScreenView) {
     let pal = Palette::default();
     let p = panel_rect(screen.rect);
 
+    // Subtle full-screen dimmed backdrop
+    draw.fill(
+        [screen.rect[0], screen.rect[1], screen.rect[2], screen.rect[3]],
+        pal.backdrop,
+    );
+
     // Outer frame & dark cosmic slate body
     draw.fill(p.bounds(), COLOR_VIOLET_ACCENT);
     draw.fill(p.inset(1.0).bounds(), 0xEE14_1624);
@@ -239,7 +245,7 @@ pub fn render(draw: &mut dyn DrawContext, screen: &ScreenView) {
     let header = Rect::new(p.x + 1.0, p.y + 1.0, p.w - 2.0, HEADER_H);
     draw.fill(header.bounds(), 0xFF1E_1934);
     draw.fill(
-        [p.x + 1.0, p.y + HEADER_H + 1.0, p.x + p.w - 1.0, p.y + HEADER_H + 2.0],
+        [p.x + 1.0, p.y + HEADER_H + 1.0, p.w - 2.0, 1.0],
         COLOR_DIVIDER,
     );
     let title = if snap.ship_id.is_empty() {
@@ -327,13 +333,21 @@ pub fn render(draw: &mut dyn DrawContext, screen: &ScreenView) {
         draw.fill(fill.bounds(), gcol);
     }
 
-    // Status / Redstone hint
-    let hint = if !snap.status_line.is_empty() {
+    // Status / Redstone hint (clipped cleanly inside panel width)
+    let raw_hint = if !snap.status_line.is_empty() {
         snap.status_line.as_str()
     } else {
         "Redstone or Signal Link opens this rift ahead of your ship!"
     };
-    draw.text(hint, [x, y_fe + 26.0], 0xFF9E_B2CC, false);
+    let mut hint = raw_hint.to_owned();
+    while hint.len() > 4 && draw.text_width(&hint) > w {
+        hint.pop();
+    }
+    if hint.len() < raw_hint.len() && hint.len() > 3 {
+        hint.truncate(hint.len().saturating_sub(3));
+        hint.push_str("...");
+    }
+    draw.text(&hint, [x, y_fe + 26.0], 0xFF9E_B2CC, false);
 
     // Buttons
     let btns = build_buttons(&snap, p);

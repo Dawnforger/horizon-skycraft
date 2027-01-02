@@ -27,9 +27,9 @@ use mod_api::{
     CameraDistanceEvent, CameraPoseEvent, ClientHost, ClientTickPostEvent, Command,
     CommandArgumentValue, ENERGY, EntityMountEvent, Flow, GeneralEntityCategory, GeneralSavePolicy,
     Hand, Hooks, HostSide, IPayloadContext, IPayloadHandler, InputKeyEvent, InteractionAttempt,
-    InteractionKey, InteractionKeyMappingTriggeredEvent, InteractionResult, LevelTickPostEvent,
-    LocalPlayerMovedEvent, MovementInputV2Event, PayloadBytes, PayloadHandleError,
-    PlayerTickPostEvent, PlayerTickPreEvent, RegisterCommandsEvent, RegisterEntityRenderersEvent,
+    InteractionKey, InteractionKeyMappingTriggeredEvent, InteractionResult, ItemTooltipEvent,
+    LevelTickPostEvent, LocalPlayerMovedEvent, MovementInputV2Event, PayloadBytes,
+    PayloadHandleError, PlayerTickPostEvent, PlayerTickPreEvent, RegisterCommandsEvent, RegisterEntityRenderersEvent,
     Registrar, RegistrationContext, RenderGuiPostEvent, RightClickBlockEvent, RunModCommandEvent,
     ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent, ScreenRenderPostEvent, ServerHost,
     Text, TriState, WorldSavedEvent, horizon_mod,
@@ -793,6 +793,21 @@ impl Hooks for SkycraftMod {
         helm_ui::render_flight_hud(event.draw, event.corners);
     }
 
+    fn item_tooltip(&self, host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
+        let item_id = event.stack.item().id(host);
+        let Some((role, detail)) = skycraft_item_tooltip(&item_id) else {
+            return;
+        };
+        // Packed ABGR (`rgba(r, g, b, a)`): cyan headline + muted silver-blue detail.
+        const COL_ROLE: u32 = (0xFF << 24) | (0xEB << 16) | (0xDC << 8) | 0x56;
+        const COL_DETAIL: u32 = (0xFF << 24) | (0xC6 << 16) | (0xB6 << 8) | 0xA4;
+        let insert_at = if event.lines.is_empty() { 0 } else { 1 };
+        event.lines.insert(insert_at, (Text::literal(role), COL_ROLE));
+        event
+            .lines
+            .insert(insert_at + 1, (Text::literal(detail), COL_DETAIL));
+    }
+
     fn movement_input_v2(&self, _host: &dyn ClientHost, event: &mut MovementInputV2Event) {
         pilot::on_movement_input(event);
     }
@@ -920,6 +935,72 @@ impl Hooks for SkycraftMod {
         );
         let _ = host.commands().feedback(Text::literal(line));
         Flow::Cancel
+    }
+}
+
+fn skycraft_item_tooltip(item_id: &str) -> Option<(&'static str, &'static str)> {
+    match item_id {
+        "skycraft:ship_helm" => Some((
+            "Bridge flight computer & ship assembly core",
+            "Right-click to assemble, pilot, or open Ship Control.",
+        )),
+        "skycraft:pilot_seat" => Some((
+            "Command chair for smooth zero-stutter seated flight",
+            "Auto-seats the pilot at the Helm; crew can right-click to sit.",
+        )),
+        "skycraft:portal_generator" => Some((
+            "Opens ship-sized dimensional rifts ahead of your bow",
+            "250k FE buffer (50k FE/rift); right-click to set target, trigger via Redstone/Signal Link.",
+        )),
+        "skycraft:balloon_envelope" => Some((
+            "Passive atmospheric lift envelope (+12 lift)",
+            "Keeps airships buoyant in atmosphere without burning fuel or FE.",
+        )),
+        "skycraft:ship_propeller" => Some((
+            "Atmospheric cruise engine (no FE required)",
+            "Boosted by Steam Boilers; produces zero thrust in space.",
+        )),
+        "skycraft:aether_thruster" => Some((
+            "Tier 1 rocket thruster (50k FE, 6-way mount)",
+            "Face downward for VTOL lift or rearward for forward thrust.",
+        )),
+        "skycraft:ion_thruster" => Some((
+            "Tier 2 high-efficiency deep-space thruster (250k FE)",
+            "Best FE economy for long-range orbital & space flight.",
+        )),
+        "skycraft:plasma_thruster" => Some((
+            "Tier 3 heavy capital thruster (1,000k FE)",
+            "Maximum lift and thrust for large hulls in air or space.",
+        )),
+        "skycraft:aether_capacitor" => Some((
+            "High-capacity ship energy bank (+1,000k FE)",
+            "Powers thrusters, gyros, and dimensional portal jumps.",
+        )),
+        "skycraft:rcs_gyro" => Some((
+            "Attitude stabilizer & yaw turn authority",
+            "Keeps hull level and increases turning speed in air & space.",
+        )),
+        "skycraft:steam_boiler" => Some((
+            "Solid-fuel thermal boiler (coal / wood)",
+            "Feeds Ship Propellers for full atmospheric cruise thrust.",
+        )),
+        "skycraft:ballast_tank" => Some((
+            "Buoyancy & altitude trim tank",
+            "Improves vertical climb and descent control on airships.",
+        )),
+        "skycraft:mooring_post" => Some((
+            "Precision hover-docking pad for your ships",
+            "Right-click to dock or release your ship hovering 1 block above.",
+        )),
+        "skycraft:shipwright_wrench" => Some((
+            "Block rotation & hull diagnostic wrench",
+            "Right-click blocks to rotate (Shift reverses) or scan a Helm.",
+        )),
+        "skycraft:signal_link" => Some((
+            "Wireless onboard redstone & portal hotkey linker",
+            "Shift+right-click redstone or Portal Generator to link to your cockpit.",
+        )),
+        _ => None,
     }
 }
 
