@@ -402,28 +402,40 @@ pub fn sync_vessel_seats(
     }
 }
 
-/// Periodic safety sweep discarding any orphaned/empty `skycraft:seat` entities (e.g. player
-/// logged out or chair block was broken underneath them).
-pub fn cleanup_empty_seats(state: &SkycraftState, host: &mut dyn ServerHost) {
+/// Periodic safety sweep discarding any orphaned/empty `skycraft:seat` entities (including
+/// any persisted seats reloaded after an unexpected shutdown).
+pub fn cleanup_empty_seats(state: &SkycraftState, host: &mut dyn ServerHost, level: LevelRef, sweep_world: bool) {
     let all_ids: Vec<u32> = lock(&state.seat_bindings).keys().copied().collect();
-    if all_ids.is_empty() {
-        return;
-    }
-    let mut dead = Vec::new();
-    for eid in all_ids {
-        let alive = host
-            .entity(eid)
-            .and_then(|e| e.passengers(host))
-            .is_some_and(|p| !p.is_empty());
-        if !alive {
-            dead.push(eid);
+    if !all_ids.is_empty() {
+        let mut dead = Vec::new();
+        for eid in all_ids {
+            let alive = host
+                .entity(eid)
+                .and_then(|e| e.passengers(host))
+                .is_some_and(|p| !p.is_empty());
+            if !alive {
+                dead.push(eid);
+            }
+        }
+        if !dead.is_empty() {
+            let mut map = lock(&state.seat_bindings);
+            for eid in dead {
+                map.remove(&eid);
+                if let Some(e) = host.entity(eid) {
+                    let _ = e.discard(host);
+                }
+            }
         }
     }
-    if !dead.is_empty() {
-        let mut map = lock(&state.seat_bindings);
-        for eid in dead {
-            map.remove(&eid);
-            if let Some(e) = host.entity(eid) {
+
+    if sweep_world && let Some(entities) = level.all_entities(host) {
+        let tracked: std::collections::BTreeSet<u32> =
+            lock(&state.seat_bindings).keys().copied().collect();
+        for e in entities {
+            if !tracked.contains(&e.id())
+                && e.kind(host).is_some_and(|k| k.id(host) == ENTITY_SEAT)
+                && e.passengers(host).is_none_or(|p| p.is_empty())
+            {
                 let _ = e.discard(host);
             }
         }

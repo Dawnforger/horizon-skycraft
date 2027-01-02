@@ -410,14 +410,16 @@ impl Hooks for SkycraftMod {
         });
 
         // Invisible smooth-interpolated seat entity for Pilot Seats & flying ships.
-        // Must pass the owned namespaced ID `"skycraft:seat"` explicitly (bare `"seat"` would
-        // qualify under mod_id `"horizon_skycraft:seat"` instead of `"skycraft:seat"`).
+        // - Must use the owned namespaced ID `"skycraft:seat"` explicitly.
+        // - Must use `GeneralSavePolicy::Save` because Horizon's `Entity.startRiding`
+        //   (`native_riding_preconditions`) refuses non-serializable (`NoSave`) vehicles!
+        //   Orphan/empty `skycraft:seat` entities are automatically discarded by `seats.rs`.
         let _ = r.declare_general_entity(
             sim::vessel::ENTITY_SEAT,
             GeneralEntityCategory::Misc,
             0.25,
             0.1,
-            GeneralSavePolicy::NoSave,
+            GeneralSavePolicy::Save,
             false,
             16,
             1,
@@ -503,7 +505,7 @@ impl Hooks for SkycraftMod {
             }
             self.state.flush_dirty();
             self.state.save_docked_state();
-            seats::cleanup_empty_seats(&self.state, server);
+            seats::cleanup_empty_seats(&self.state, server, event.level, tick.is_multiple_of(100));
             signal::tick_active_pulses(&self.state, server, event.level);
             solid::server_level_tick(&self.state, server, event.level);
         }
