@@ -536,9 +536,6 @@ impl Hooks for SkycraftMod {
         let seat_key = r.block_key(sim::vessel::ID_PILOT_SEAT);
         r.block_part(seat_key, blocks::PilotSeatPart(s.clone()));
 
-        let portal_key = r.block_key(sim::vessel::ID_PORTAL_GEN);
-        r.block_part(portal_key, blocks::PortalGeneratorPart(s.clone()));
-
         let propeller_key = r.block_key(sim::vessel::ID_PROPELLER);
         r.block_part(propeller_key, blocks::ShipPropellerPart);
 

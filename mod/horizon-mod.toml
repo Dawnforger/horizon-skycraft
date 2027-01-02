@@ -1,6 +1,6 @@
 id = "horizon_skycraft"
 name = "Horizon Skycraft"
-version = "0.1.0-alpha.14"
+version = "0.1.0-alpha.15"
 description = "Horizon-native airship mod: assemble player-built skyships, walk on moving decks with OBB collision, steer from a custom Helm Dashboard, power thrusters with Horizon ENERGY, and persist hulls in an O(1) world-level append-log store."
 authors = ["Dawnforger"]
 license = "MIT"
